@@ -138,7 +138,7 @@ Paste a screenshot or a copied figure (Ctrl/Cmd+V) straight into the chat input 
 | `/sandbox` | Toggle / inspect sandbox mode (alias: `/sb`) |
 | `/compact` | Compact current session: summarize old messages when context grows long |
 | `/recover` | Recover from token limit: trim stale messages and large tool results |
-| `/context` | Show the `<auto_context>` block injected into the last turn (alias: `/ctx`) |
+| `/context` | Show the `<auto_context>` block injected into the last turn — sections, size, build time, exact text (alias: `/ctx`) |
 
 ### Automatic Context
 
@@ -146,6 +146,8 @@ Every chat turn is prefixed with a machine-generated `<auto_context>` block, so 
 
 ```
 <auto_context>
+## Current Time           # UTC, local time + offset/timezone, weekday — the model's only clock
+## Runtime                # persona + brief, model, endpoint origin, session, sandbox, MCP servers
 ## Editor & Notebook      # focused file, language, cursor, selection, open files, notebook cells
 ## Project Instructions   # AGENTS.md, CLAUDE.md, .instructions.md, .agent.md, CONTEXT.md
 ## Repository State       # git branch, changed paths, last 5 commits
@@ -155,9 +157,11 @@ Every chat turn is prefixed with a machine-generated `<auto_context>` block, so 
 
 - **Per turn, not per session** — the agent is reused across messages, so the block is rebuilt every turn rather than cached into the system prompt; switch files and the next turn already knows
 - **Bounded** — `[context] auto_inject_budget` (default 6000 chars) with a per-section share, so a large `AGENTS.md` cannot crowd out git state and layout
+- **Knows the clock** — time and runtime are injected because the model has neither: without them it dates its work from the training cutoff and cannot say which persona, model or endpoint is answering
 - **Best effort** — a missing file, non-git workspace or slow git probe drops one section instead of failing the turn
+- **Visible in the chat** — a turn that received a block shows one collapsed tip (sections + size) above the answer; expand it to read the exact injected text
 - **Inspectable** — `/context` prints the exact block that was sent, with its size and section list
-- **Switchable** — `[context] auto_inject = false` turns both halves off
+- **Switchable** — `[context] auto_inject = false` turns both halves off; `auto_inject_time` / `auto_inject_runtime` disable one section
 
 ### AI Research Assistant
 
@@ -227,7 +231,7 @@ Trinno uses TOML config files and a skills directory under `~/.bos/`:
 ```toml
 [general]
 name = "TRINNO"
-version = "2.1.0"
+version = "2.2.0"
 environment = "release"
 
 [global_model]
@@ -332,7 +336,7 @@ npm run compile             # build to dist/
 npm run watch               # incremental build (tsc -watch)
 npm run lint                # eslint src/chat/*.ts
 npm run test:pipeline       # fast pipeline tests (no VS Code, no LLM)
-npm run test:tools          # tool contract + ARIZ + cancel/background + prompt drift tests (63, no VS Code)
+npm run test:tools          # tool contract + ARIZ + cancel/background + prompt drift + auto-context tests (190, no VS Code)
 npm run test:agent-notify   # unit tests for subagent notification pipeline
 npm run test:undo           # E2E undo verification (spawns worker + real jj repo)
 npm run test:token          # per-message token cost linearity (real API call)

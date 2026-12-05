@@ -3,7 +3,7 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-05
 
 ### Added
 - **Automatic context injection.** Every chat turn now starts with a
@@ -31,6 +31,22 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
     sections, size, timestamp and exact text.
   - `[context]` keys are documented in `USER_GUIDE.md` §2.5 and the shipped
     config template; `auto_inject = false` disables both halves.
+  - **Time and runtime sections.** The block also carries `## Current Time`
+    (UTC, local time with offset and timezone, weekday, and the rule that the
+    newest block wins over remembered timestamps and over the training cutoff)
+    and `## Runtime` (persona name plus a 240-character brief, model with API
+    mode and reasoning effort, endpoint origin only — never a key or a query
+    string — session id, workspace root, platform, sandbox state and the
+    connected MCP server names). The model can now answer "what date is it?"
+    and "which persona and model are you?" without a tool call or a guess.
+    Both are budgeted with a floor (`auto_inject_time` 6 % / 300 chars,
+    `auto_inject_runtime` 12 % / 500 chars) so neither is ever cut mid-sentence.
+  - **The chat says what went in.** A turn that receives a block shows one
+    collapsed tip on the assistant message — section list and character count —
+    expanding to the exact injected text (capped at 12 000 characters for
+    display). It is attached once per message, so a repeated announcement cannot
+    stack a second card, and `/context` prints the same block as text, with its
+    sections, size and build time.
 
 ### Changed
 - **Runtime is `@open1s/ezbos` 2.1.0**, which wraps jsbos 4.1.27 (up from
@@ -53,6 +69,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
     no-op guard: 2.1.0 fixed the extensionless `./errors` import upstream.
 
 ### Fixed
+- **One worker, one handler — no duplicate tips or status cards.** Worker boot
+  fires several commands in the same tick (agent init plus MCP/LSP/todo status),
+  and each one entered the spawn path: the worker started by the first call was
+  killed by the next, and every caller attached its own `stdout` handler to
+  whichever process was current when its readiness await resolved. One worker
+  event was then delivered once per handler — four "context injected" tips for
+  a single turn, four approval cards for a single request. Spawning is now
+  single-flight (`ensureWorker` shares one in-flight spawn), the persistent
+  message handler is attached once per worker process (`persistentHandlerProc`)
+  and detached on exit, and the panel still refuses a duplicate tip for the same
+  message. `src/test/suite/worker-single-spawn.test.ts` asserts the fan-out
+  produces one event listener and one tip.
 - **A model call inside a tool can no longer hang the turn.** helper-agent
   streams (`streamAgent`) now carry a wall-clock ceiling (180 s by default,
   `timeoutMs` to override). jsbos itself waits on the HTTP response with no
