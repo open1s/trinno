@@ -1,5 +1,6 @@
 import { SearchResult, SearchQuery, SearchService } from '../../domain/solution/search_port.js';
 import { ReferenceSourceType } from '../../domain/solution/external_reference.js';
+import { SearchUnavailableError, classifySearchFailure, isSearchUnavailable } from './search_errors.js';
 
 /**
  * Free USPTO PatentsView API — no API key required.
@@ -38,7 +39,14 @@ export class UsptoPatentsViewSearchService implements SearchService {
         signal: AbortSignal.timeout(15000),
       });
 
-      if (!response.ok) return [];
+      if (!response.ok) {
+        // A dead backend must not look like "no patents matched".
+        throw new SearchUnavailableError(
+          'uspto',
+          classifySearchFailure({ status: response.status, message: `HTTP ${response.status}` }),
+          `HTTP ${response.status} from ${this.baseUrl}`,
+        );
+      }
 
       const data: any = await response.json();
       const patents = data.patents || [];
@@ -67,8 +75,10 @@ export class UsptoPatentsViewSearchService implements SearchService {
         }
         return result;
       });
-    } catch {
-      return [];
+    } catch (e: unknown) {
+      if (isSearchUnavailable(e)) throw e;
+      const detail = e instanceof Error ? e.message : String(e);
+      throw new SearchUnavailableError('uspto', classifySearchFailure({ message: detail }), detail, { cause: e });
     }
   }
 

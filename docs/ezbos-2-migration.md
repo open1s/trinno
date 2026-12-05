@@ -1,7 +1,15 @@
 # ezbos 2.x idiom guide (trinno)
 
-How trinno talks to `@open1s/ezbos` ^2.0.1 / `@open1s/jsbos` ^3.0.2 / `zod` ^4.6.5.
-Conventions are enforced by `src/test/suite/typed-tools.test.ts` and the scripts below.
+How trinno talks to `@open1s/ezbos` ^2.1.0 (which wraps `@open1s/jsbos`
+^4.1.27) / `zod` ^4.6.5. Conventions are enforced by
+`src/test/suite/typed-tools.test.ts` and the scripts below.
+
+**Import from `@open1s/ezbos` only.** ezbos 2.1.0 re-exports the jsbos
+primitives a program needs (`ConfigLoader`, `McpClient`, `Memory`, `Goal`,
+`SessionManager`, `estimateTokens`, `initTracing`, `version`, …), so `src/`
+declares no `@open1s/jsbos` import of its own — the package is not a
+dependency of trinno, and reaching into it would break the moment ezbos
+moves to another jsbos major.
 
 ## Tool definition: typed `defineTool` (required)
 
@@ -64,11 +72,38 @@ kills only that process group.
 - Structured errors: `src/bos/worker.ts` `errorPayload(err)` attaches `code` from
   `EzbosError` (CONFIGURATION|TOOL_EXECUTION|INVALID_ARGUMENTS|STREAM_ERROR|CANCELLED|TIMEOUT).
 
+## What 2.1.0 (jsbos 4.1.27) changed under us
+
+Nothing trinno relied on moved, but three differences matter when reading the
+code:
+
+- `BrainOS.stop()` now closes the Zenoh bus (`bus.close()`), clears the session
+  and marks the instance stopped. A stopped BrainOS is dead — create a new one
+  instead of restarting it — and it no longer keeps the process pinned open.
+  Both shutdown paths already call it, so nothing had to change:
+  `src/bos/main.ts` (`await deps.brain.stop()`) and
+  `AgentFactory.dispose()` in `src/bos/infrastructure/agent-factory.ts`.
+- The builder gained jsbos-4 knobs trinno does not use yet: `withMaxRetries`,
+  `withMaxSteps`, `withToolOutputCap`, `withContextBudget`,
+  `withParallelToolCalls`, `withFallback`, `withPlanTool`, `withBash`,
+  `withGoalTools`, `withJobTools`, `withMemory`, `withSkillCatalogue`,
+  `deferTool(Prefix)`, `withPromptSection`, `registerSkill`. Adopt one only with
+  a test that pins its behaviour; `DEFAULT_RESILIENCE` stays the single place
+  the shared resilience settings live.
+- `QueryableServer` no longer caches a handler on the object; `stop()` on
+  subscriber/queryable now aborts the handler task. New run-shape helpers on
+  `Agent` (`compactNow`, `planItems`/`setPlan`, `steer`, `addLiveTool`,
+  `toolDefinitions`, `messages`, `addMessage`) are available if a screen needs
+  them.
+
 ## Tooling gotchas
 
 - npm in this repo needs `--cache /tmp/npm-trinno-cache` (home cache is root-owned, EPERM).
-- ezbos dist ships an extensionless relative import in a `type:module` package;
-  `scripts/fix-ezbos-imports.mjs` (postinstall) appends `.js` — keep it idempotent.
+- ezbos 2.0.1 shipped an extensionless relative import in a `type:module`
+  package (`dist/tool.js`: `from './errors'`); `scripts/fix-ezbos-imports.mjs`
+  (postinstall) appended `.js`. **2.1.0 fixed it upstream** — the shim is now a
+  no-op that only guards an accidental install of an older release. Keep it
+  idempotent.
 - Tests: `npm run compile` first (`dist/test` is wiped by compile), then
   `npm run test:tools` runs the whole tool-contract suite (typed-tools + worker errorPayload +
   tool-cancel + background-e2e). For a single file:

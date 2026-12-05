@@ -57,17 +57,17 @@ export const searchCommand: SlashCommand = {
 
     const sourceOrder: SourceKey[] = searchType === 'all' ? ['patents', 'papers', 'tech'] : [searchType];
 
-    const tasks: Record<SourceKey, Promise<SearchHitLike[]>> = {
-      patents: deps.searchService.searchPatents(query, limit).catch(err => { throw wrapSearchError('patents', err); }),
-      papers: deps.searchService.searchPapers(query, limit).catch(err => { throw wrapSearchError('papers', err); }),
-      tech: deps.searchService.searchTechSolutions(query, limit).catch(err => { throw wrapSearchError('tech', err); }),
+    // Lazy per source: `/search patents …` must not fire the paper and tech
+    // fan-outs (two to four backends each) only to throw their answers away.
+    const runners: Record<SourceKey, () => Promise<SearchHitLike[]>> = {
+      patents: () => deps.searchService.searchPatents(query, limit).catch(err => { throw wrapSearchError('patents', err); }),
+      papers: () => deps.searchService.searchPapers(query, limit).catch(err => { throw wrapSearchError('papers', err); }),
+      tech: () => deps.searchService.searchTechSolutions(query, limit).catch(err => { throw wrapSearchError('tech', err); }),
     };
 
-    const settled = await Promise.allSettled([
-      tasks.patents,
-      tasks.papers,
-      tasks.tech,
-    ]);
+    // One settled entry per requested source, in `sourceOrder` - indexing this by
+    // position is what keeps a hit labelled with the source that produced it.
+    const settled = await Promise.allSettled(sourceOrder.map(source => runners[source]()));
 
     if (signal.aborted) {
       emit('token', { tokenType: 'Text', text: '\n\n_Search cancelled._' });
@@ -77,14 +77,25 @@ export const searchCommand: SlashCommand = {
 
     const labels: Record<SourceKey, string> = { patents: 'Patents', papers: 'Papers', tech: 'Technical Solutions' };
 
-    for (let i = 0; i < sourceOrder.length; i++) {
-      const source = sourceOrder[i]!;
+    // What each source produced, keyed by source rather than by position: a
+    // source that was not requested simply never appears in `outcome`.
+    const outcome = {} as Record<SourceKey, { hits: SearchHitLike[]; error: string | null }>;
+    sourceOrder.forEach((source, i) => {
       const result = settled[i]!;
-      if (result.status === 'fulfilled') {
-        emit('token', { tokenType: 'Text', text: formatHits(labels[source], result.value) });
+      outcome[source] = result.status === 'fulfilled'
+        ? { hits: result.value, error: null }
+        : { hits: [], error: result.reason instanceof Error ? result.reason.message : String(result.reason) };
+    });
+
+    const hitsOf = (source: SourceKey): SearchHitLike[] => outcome[source]?.hits ?? [];
+    const errorOf = (source: SourceKey): string | null => outcome[source]?.error ?? null;
+
+    for (const source of sourceOrder) {
+      const { hits, error } = outcome[source]!;
+      if (error === null) {
+        emit('token', { tokenType: 'Text', text: formatHits(labels[source], hits) });
       } else {
-        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
-        emit('token', { tokenType: 'Text', text: `### ${labels[source]} (error)\n\n_${reason}_\n\n` });
+        emit('token', { tokenType: 'Text', text: `### ${labels[source]} (error)\n\n_${error}_\n\n` });
       }
     }
 
@@ -97,14 +108,14 @@ export const searchCommand: SlashCommand = {
         type: searchType,
         limit,
         results: {
-          patents: settled[0]?.status === 'fulfilled' ? settled[0].value : [],
-          papers: settled[1]?.status === 'fulfilled' ? settled[1].value : [],
-          tech: settled[2]?.status === 'fulfilled' ? settled[2].value : [],
+          patents: hitsOf('patents'),
+          papers: hitsOf('papers'),
+          tech: hitsOf('tech'),
         },
         errors: {
-          patents: settled[0]?.status === 'rejected' ? String(settled[0].reason) : null,
-          papers: settled[1]?.status === 'rejected' ? String(settled[1].reason) : null,
-          tech: settled[2]?.status === 'rejected' ? String(settled[2].reason) : null,
+          patents: errorOf('patents'),
+          papers: errorOf('papers'),
+          tech: errorOf('tech'),
         },
       },
     });

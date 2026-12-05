@@ -138,12 +138,32 @@ Paste a screenshot or a copied figure (Ctrl/Cmd+V) straight into the chat input 
 | `/sandbox` | Toggle / inspect sandbox mode (alias: `/sb`) |
 | `/compact` | Compact current session: summarize old messages when context grows long |
 | `/recover` | Recover from token limit: trim stale messages and large tool results |
+| `/context` | Show the `<auto_context>` block injected into the last turn (alias: `/ctx`) |
+
+### Automatic Context
+
+Every chat turn is prefixed with a machine-generated `<auto_context>` block, so the model starts out knowing what you are looking at instead of spending tool calls finding out:
+
+```
+<auto_context>
+## Editor & Notebook      # focused file, language, cursor, selection, open files, notebook cells
+## Project Instructions   # AGENTS.md, CLAUDE.md, .instructions.md, .agent.md, CONTEXT.md
+## Repository State       # git branch, changed paths, last 5 commits
+## Workspace Layout       # two-level listing, vendored dirs skipped
+</auto_context>
+```
+
+- **Per turn, not per session** — the agent is reused across messages, so the block is rebuilt every turn rather than cached into the system prompt; switch files and the next turn already knows
+- **Bounded** — `[context] auto_inject_budget` (default 6000 chars) with a per-section share, so a large `AGENTS.md` cannot crowd out git state and layout
+- **Best effort** — a missing file, non-git workspace or slow git probe drops one section instead of failing the turn
+- **Inspectable** — `/context` prints the exact block that was sent, with its size and section list
+- **Switchable** — `[context] auto_inject = false` turns both halves off
 
 ### AI Research Assistant
 
 - **Multi-methodology**: TRIZ, PRISMA, SWOT, PEST, 5W1H, PICO
 - **Multilingual search**: EN + ZH queries in parallel, Chinese journal support
-- **Context-aware**: automatically reads your notebook and workspace files
+- **Context-aware**: automatically reads your notebook and workspace files, plus a per-turn `<auto_context>` block (editor, git, instructions, layout)
 - **Tool-augmented**: file read/write/edit, web search, paper download, bash execution
 - **Contracted prompts**: every prompt declares which mechanism enforces it — tool schemas, an injected invariant block, runtime validation of the output, or a drift test ([docs/prompts.md](docs/prompts.md))
 - **Session management**: persistent chat history, compact summaries, multi-session switching

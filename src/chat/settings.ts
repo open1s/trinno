@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { ConfigLoader } from '@open1s/jsbos';
+import { ConfigLoader } from '@open1s/ezbos';
 
 const TOML_PATH = path.join(os.homedir(), '.bos', 'conf', 'config.toml');
 
@@ -59,6 +59,23 @@ environment = "release"
 [agent]
 max_iterations = 100
 timeout_seconds = 30
+
+[context]
+# Automatic context injection. Every chat turn is prefixed with a machine-generated
+# <auto_context> block containing: the focused editor / selection / notebook from the
+# VS Code host, project instruction files (AGENTS.md, CLAUDE.md, .instructions.md,
+# .agent.md, CONTEXT.md), git branch + working tree + recent commits, and a bounded
+# workspace listing. Set auto_inject = false to turn the whole feature off.
+auto_inject = true
+auto_inject_budget = 6000              # total characters for the whole block
+auto_inject_project_files = true
+auto_inject_git = true
+auto_inject_workspace_map = true
+auto_inject_max_project_file_chars = 2500
+auto_inject_max_workspace_entries = 80
+auto_inject_git_timeout_ms = 1500
+max_chars_per_cell = 500               # per-cell cap for the notebook snapshot
+max_chars_per_attachment = 2000        # inline-vs-reference threshold for attachments
 
 [proxy]
 # Uncomment only if you need an HTTP(S) proxy

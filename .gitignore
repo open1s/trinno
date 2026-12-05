@@ -4,6 +4,9 @@ dist/
 out/
 .vscode-test/*
 .bos/
+.bsh/
+.bsh-run/
+.bsh-spill/
 # demo/
 
 # VS Code

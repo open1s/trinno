@@ -105,13 +105,17 @@ export class GenerateSolutionsHandler {
         `${result.title}: ${result.snippet}`,
         fullProblemContext,
       );
+      // A relevance the model never produced is carried, not guessed: the
+      // reference keeps no score and says why, and the ranking gates below are
+      // skipped because there is nothing measured to rank on.
+      const relevanceScore = typeof relevance === 'number' ? relevance : undefined;
 
-      if (relevance < 30) continue;
+      if (relevanceScore !== undefined && relevanceScore < 30) continue;
 
       let summary: string | undefined;
       let fetchFull = false;
 
-      if (relevance >= 70) {
+      if (relevanceScore !== undefined && relevanceScore >= 70) {
         const extracted = await this.contentExtractor.extract(result.url);
         if (extracted) {
           const fullSummary = await this.summarizer.summarizeFullContent(
@@ -138,12 +142,14 @@ export class GenerateSolutionsHandler {
         result.title,
         result.sourceType,
         result.snippet,
-        relevance,
+        relevanceScore,
         result.publishedDate,
         result.authors,
       );
 
-      references.push(enrichReferenceWithSummary(ref, summary));
+      const marked = typeof relevance === 'number' ? ref : { ...ref, degraded: relevance };
+      // An empty summary is a failed summarization, not a summary: omit it.
+      references.push(summary ? enrichReferenceWithSummary(marked, summary) : marked);
     }
 
     return references;

@@ -18,8 +18,8 @@ const PERSONA_METHOD: string[] = [
 ];
 const PERSONA_BODY: string[] = [
   "## Large-file handling",
-  "- Tool output is capped (≈2000 lines / 50 KB). If it is truncated, grep for the section — never re-read the whole output.",
-  "- Read large files in ≥500-line chunks with offset/limit; never <50-line slices.",
+  "- Tool output is capped at 100K chars (~25K tokens) per call. If it is truncated, grep for the section — never re-read the whole output.",
+  "- Read large files in ≥200-line pages with startLine/endLine; never <50-line slices.",
 ];
 const PERSONA_OUTPUT: string[] = [
   "- Artifacts are files in the current phase directory; the chat carries a pointer, not the document.",
@@ -80,6 +80,13 @@ const METHODOLOGY_BODY: string[] = [
   "- Every claim inside an artifact cites its source (file path + section, or URL). A fact that cannot be checked is labelled \"unverifiable\", not stated.",
   "- Never end a turn on a bare tool result: say what changed and the next concrete step.",
   "",
+  "## Reasoning Loop (Plan → Act → Verify)",
+  "1. PLAN — before the first tool call, state in one line: goal, artifact path, and how it will be checked. Multi-step work → todowrite items that each carry their check.",
+  "2. ACT — one call per fact; batch independent calls. A value that never came back from a tool result is a guess: fetch it or label it.",
+  "3. VERIFY — before saying \"done\": re-read every artifact you wrote, re-run the check, re-measure the metric, and quote the evidence (path:line, command output, number).",
+  "4. REPAIR — read a failure's exact text, change the input (narrower query, other source, explicit path), retry at most twice. Two identical failures → report the error verbatim and stop.",
+  "5. CLOSE — a plan is never a deliverable and a tool result is never an answer: name what changed, what proves it, and the next step.",
+  "",
   "## AutoResearch (08)",
   "Structure: scope.md(constraints,criteria,metrics)|eval.md(fixed,immutable)|code/(scripts only)|experiments/log_{N}.md(hypothesis,metrics,verdict)|experiments/summary.md|results/(.csv.json.png)|validation/(reports)",
   "",
@@ -131,7 +138,7 @@ const METHODOLOGY_BODY: string[] = [
   "Specialized→find_skill(\"<keywords>\")→load_offline_skill({name}) or load_best_skill({query}).",
   "",
   "## File Ops",
-  "read_file first. Tool output capped 200 lines/10KB — truncated→grep or offset/limit(500+ lines/chunk, never <50-line slices). >1MB→apply_patch. Long docs: write_file initial→edit_file(append=true). Small/medium: edit_file. New: write_file.",
+  "read_file first. Tool output is capped at 100K chars (~25K tokens) per call; read_file pages 200 lines by default — pass startLine/endLine for ≥200-line pages, never <50-line slices. Truncated→grep for the section. >1MB→apply_patch. Long docs: write_file initial→edit_file(append=true). Small/medium: edit_file. New: write_file.",
   "",
   "## Tools",
   "TRIZ: triz_search,principles,parameters,contradiction,insight,su_field,ideality,s_curve",
@@ -152,7 +159,7 @@ export const buildMethodologyPrompt = definePrompt(
     enforcedBy: ['L1', 'L3'],
     invariants: 'core',
     maxChars: 6400,
-    requiredSections: ['# Pipeline & Rules for Autonomous Research', '## Output Contract', '## Verification & Validation'],
+    requiredSections: ['# Pipeline & Rules for Autonomous Research', '## Output Contract', '## Reasoning Loop (Plan → Act → Verify)', '## Verification & Validation'],
     sampleArgs: [''],
     usedBy: 'src/bos/worker.ts handleChatWithEmit — appended to the persona',
   },

@@ -3,9 +3,12 @@ import { getAgentFactory, initAgentFactory } from '../agent-factory.js';
 import { getModelConfig } from '../config/model-config.js';
 import { streamAgent } from './streaming.js';
 import { buildInsightScaffold, sanitizeProse } from './insight.js';
+import { createModuleLogger } from '../logging/logger.js';
 import { InventivePrinciple } from '../../domain/principle/entity.js';
 import { LocaleConfig, DEFAULT_LOCALE, getLanguagePrompt } from '../../domain/shared/i18n.js';
 import { TRIZ_SYSTEM_PROMPT } from '../../prompts/index.js';
+
+const log = createModuleLogger('triz-ai-agent');
 
 const MAX_ARIZ_NARRATIVE_CHARS = 4000;
 
@@ -55,7 +58,9 @@ export class AiTrizAgent {
     initAgentFactory(this.brain);
 
     const factory = getAgentFactory();
-    const mc = getModelConfig();
+    // The TRIZ narrative is the highest-value synthesis call, so it may be
+    // routed to a stronger model than the cheap extraction passes.
+    const mc = getModelConfig('reasoning');
     const builder = factory.create({
       name: this.agentName,
       systemPrompt: `${langPrefix}${TRIZ_SYSTEM_PROMPT}`,
@@ -132,6 +137,9 @@ ${getLanguagePrompt(this.locale.language)}`;
     const second = sanitizeProse(await streamAgent(this.agent!, retry));
     if (second) return second;
 
+    // No model answer at all: return the scaffold, which says so on its first
+    // line, and log the degradation so it is not mistaken for an analysis.
+    log.warn({ principle: principle.index }, 'TRIZ insight: model returned no text on both attempts, returning the labelled deterministic scaffold');
     return buildInsightScaffold(
       principle,
       problemDescription,

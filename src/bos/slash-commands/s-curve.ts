@@ -42,8 +42,16 @@ export const sCurveCommand: SlashCommand = {
 
       emit('token', { tokenType: 'ReasoningContent', text: `Found ${extracted.dataPoints.length} data points.\n` });
 
+      if (extracted.degraded) {
+        // The reply could not be read, so there is no finding to report: say the
+        // extraction failed rather than that the technology has no data.
+        emit('token', { tokenType: 'Text', text: `_S-curve data extraction unavailable: an LLM failure (${extracted.degraded.reason}) meant no data points could be extracted. This is not evidence that ${techName} has no historical ${metric} data. Please retry._\n\n` });
+        emit('done', {});
+        return;
+      }
+
       if (extracted.dataPoints.length === 0) {
-        emit('token', { tokenType: 'Text', text: '_No historical data found for this technology. The AI could not extract performance data points._\n\n' });
+        emit('token', { tokenType: 'Text', text: '_No historical data found for this technology. The model extracted no performance data points from the search results._\n\n' });
         emit('done', {});
         return;
       }

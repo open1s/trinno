@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { createModuleLogger } from '../bos/infrastructure/logging/logger';
 import { getChatConfig, openConfig } from './settings';
-import * as jsbos from '@open1s/jsbos';
+import { ConfigLoader } from '@open1s/ezbos';
 
 const log = createModuleLogger('chat-panel');
 const webviewLog = log.child({ module: 'webview' }, { level: 'debug' });
@@ -157,7 +157,7 @@ const CONFIG_TOML_PATH = path.join(os.homedir(), '.bos', 'conf', 'config.toml');
 function loadModelsFromConfig(): ModelConfig[] {
   const models: ModelConfig[] = [];
   try {
-    const loader = new jsbos.ConfigLoader();
+    const loader = new ConfigLoader();
     loader.discover();
     const configJson = loader.loadSync();
     const config = JSON.parse(configJson);
@@ -431,6 +431,7 @@ export function registerChatPanel(context: vscode.ExtensionContext): void {
       if (currentSession) {
         currentSession.messages = [];
         delete currentSession.compactedSummary;
+        currentSession.compactedThrough = 0;
         currentSession.isCompacted = false;
         updateSessionTimestamp(currentSession);
         await saveSession(currentSession);
@@ -1315,11 +1316,24 @@ async function handleGetCommand(args: string): Promise<void> {
     message: createAssistantMessageForText(`🔎 Searching OpenAlex for **${query}** (top ${limit})…`),
   } as any);
 
-  const hits = await searchOpenAlex(query, limit);
+  let hits: Awaited<ReturnType<typeof searchOpenAlex>>;
+  try {
+    hits = await searchOpenAlex(query, limit);
+  } catch (e: unknown) {
+    // A dead backend must not read as "this topic has no literature".
+    const detail = e instanceof Error ? e.message : String(e);
+    chatView.webview.postMessage({
+      type: 'history-message',
+      message: createAssistantMessageForText(
+        `## Search unavailable\n\n${detail}\n\nNo papers were downloaded. This is a backend failure, not an empty result — retry in a moment, or use \`/download <DOI>\` with an identifier you already have.`,
+      ),
+    } as any);
+    return;
+  }
   if (hits.length === 0) {
     chatView.webview.postMessage({
       type: 'history-message',
-      message: createAssistantMessageForText(`No results for **${query}**.`),
+      message: createAssistantMessageForText(`No results for **${query}** — OpenAlex answered and matched nothing.`),
     } as any);
     return;
   }
@@ -2084,6 +2098,8 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
           summaryMsg.status = 'complete';
           currentSession.messages = [summaryMsg];
           currentSession.compactedSummary = llmSummary;
+          // History was replaced by the summary: the watermark starts over.
+          currentSession.compactedThrough = 0;
           currentSession.isCompacted = true;
           currentSession.totalInputTokens = 0;
           currentSession.totalOutputTokens = 0;
@@ -2432,11 +2448,14 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
   chatView.webview.postMessage({ type: 'streaming-start', messageId: assistantMsg.id } as any);
   currentSession.messages.push(assistantMsg);
 
-  const { systemSummary } = buildContextWithSummary(
+  const { systemSummary, summarizedCount } = buildContextWithSummary(
     currentSession.messages,
     currentSession.compactedSummary,
+    undefined,
+    currentSession.compactedThrough ?? 0,
   );
 
+  currentSession.compactedThrough = summarizedCount;
   if (systemSummary && systemSummary !== currentSession.compactedSummary) {
     currentSession.compactedSummary = systemSummary;
     currentSession.isCompacted = true;
@@ -2578,6 +2597,7 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
             }
             const messagesCount = currentSession.messages.length;
             currentSession.compactedSummary = llmSummary;
+            currentSession.compactedThrough = 0;
             currentSession.isCompacted = true;
             delete currentSession.brainOsSession;
             const compactSummaryMsg = createAssistantMessage();

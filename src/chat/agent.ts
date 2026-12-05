@@ -4,11 +4,12 @@ import { EventEmitter } from 'events';
 import type { ExtToWebViewMessage } from './messages';
 import { getChatConfig } from './settings';
 import { DEFAULT_TOOL_PERMISSIONS } from '../bos/infrastructure/config/toolPermissions';
-import { extractNotebookContext, insertCellAt, undoLastInsert, formatContextForPrompt } from './context';
+import { extractNotebookContext, insertCellAt, undoLastInsert } from './context';
 import { createModuleLogger } from '../bos/infrastructure/logging/logger';
 import { isStaleCancel } from '../bos/cancel_target';
 import type { ChatImage } from '../bos/chat_image.js';
 import { normalizeChatImages } from '../bos/chat_image.js';
+import { buildExtensionContext } from './auto_context';
 
 const log = createModuleLogger('chat-agent');
 
@@ -357,7 +358,6 @@ export async function sendMessage(
     return;
   }
 
-  const ctx = extractNotebookContext();
   const config = getChatConfig();
 
   const effectiveModel = modelConfig?.model ?? config.global_model?.model ?? '';
@@ -373,7 +373,9 @@ export async function sendMessage(
     // Inline base64 pastes; absent for text-only turns so the JSON is unchanged.
     ...(chatImages.length ? { images: chatImages } : {}),
     workspaceRoot: workspaceRoot || process.cwd(),
-    context: (config.context?.auto_inject ?? true) ? formatContextForPrompt(ctx) : null,
+    // Extension-side half of automatic context injection (editor, selection,
+    // open tabs, notebook cells). Returns null when [context] auto_inject = false.
+    context: buildExtensionContext(),
     persona: {
       name: config.persona?.name ?? 'Research Assistant',
       prompt: config.persona?.prompt ?? '',

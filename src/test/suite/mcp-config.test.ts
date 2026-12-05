@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { ConfigLoader } from '@open1s/jsbos';
+import { ConfigLoader } from '@open1s/ezbos';
 import { McpServerConfig } from '../../bos/infrastructure/config/toolPermissions';
 
 suite('MCP Config Loading', () => {

@@ -1,5 +1,6 @@
 import { SearchResult, SearchQuery, SearchService } from '../../domain/solution/search_port.js';
 import { ReferenceSourceType } from '../../domain/solution/external_reference.js';
+import { SearchUnavailableError, classifySearchFailure } from './search_errors.js';
 
 export interface CrossRefConfig {
   baseUrl?: string;
@@ -27,13 +28,27 @@ export class CrossRefSearchService implements SearchService {
 
     const url = `${baseUrl}/works?query=${encodeURIComponent(query)}&select=title,abstract,author,published,URL,DOI&rows=${maxResults}${email ? `&${email}` : ''}`;
 
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'TRIZ-Research-Tool/1.0 (https://github.com/triz-tool)',
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: {
+          'User-Agent': 'TRIZ-Research-Tool/1.0 (https://github.com/triz-tool)',
+        },
+      });
+    } catch (e: unknown) {
+      const detail = e instanceof Error ? e.message : String(e);
+      throw new SearchUnavailableError('crossref', classifySearchFailure({ message: detail }), detail, { cause: e });
+    }
 
-    if (!response.ok) return [];
+    // A dead CrossRef used to answer `[]` — indistinguishable from "no papers
+    // matched", which let a backend outage read as an empty literature.
+    if (!response.ok) {
+      throw new SearchUnavailableError(
+        'crossref',
+        classifySearchFailure({ status: response.status, message: `HTTP ${response.status}` }),
+        `HTTP ${response.status} from ${url}`,
+      );
+    }
 
     const data: any = await response.json();
     const items = data.message?.items || [];

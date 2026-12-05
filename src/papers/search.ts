@@ -1,7 +1,15 @@
 import type { PaperMeta, ParsedIdentifier } from './types';
 import { httpRequest } from '../bos/infrastructure/http/http_client.js';
+import {
+  SearchUnavailableError,
+  classifySearchFailure,
+  isSearchUnavailable,
+} from '../bos/infrastructure/search/search_errors.js';
 
 const API = 'https://api.openalex.org';
+
+/** Backend name carried by every thrown failure, so callers can attribute it. */
+const SOURCE = 'openalex';
 
 export interface SearchHit {
   title: string;
@@ -88,16 +96,33 @@ export async function searchOpenAlex(query: string, limit = 3, signal?: AbortSig
       url,
       signal,
       timeoutMs: 10_000,
-      maxRetries: 0,
+      // 0 retries turned one transient 429/503 into "no evidence found".
+      maxRetries: 2,
       headers: { 'User-Agent': 'trinno-research/1.0 (mailto:trinno-research@example.com)' },
       accept: 'application/json',
     });
-    if (res.status < 200 || res.status >= 300) return [];
+    if (res.status < 200 || res.status >= 300) {
+      // A real HTTP failure: never disguise it as an empty result set.
+      throw new SearchUnavailableError(
+        SOURCE,
+        classifySearchFailure({ status: res.status, message: `HTTP ${res.status}` }),
+        `HTTP ${res.status} from ${API}/works`,
+      );
+    }
     const data: any = JSON.parse(res.body.toString('utf-8'));
-    const results: any[] = data?.results || [];
+    const results: any[] = Array.isArray(data?.results) ? data.results : [];
+    // A 2xx with no works is a genuine "nothing matched": the only case that
+    // resolves to an empty array.
     return results.map(toHit);
-  } catch {
-    return [];
+  } catch (e: unknown) {
+    if (isSearchUnavailable(e)) throw e;
+    const detail = e instanceof Error ? e.message : String(e);
+    throw new SearchUnavailableError(
+      SOURCE,
+      classifySearchFailure({ message: detail }),
+      detail || 'request failed',
+      { cause: e },
+    );
   }
 }
 

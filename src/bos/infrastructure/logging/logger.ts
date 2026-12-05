@@ -2,7 +2,7 @@ import pino from 'pino';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import * as jsbos from '@open1s/jsbos';
+import { ConfigLoader } from '@open1s/ezbos';
 import { Writable } from 'stream';
 
 const RE_STACK = /at\s+(?:(?:\S+)\s+)?\(?(.+?):(\d+):(\d+)\)?/;
@@ -52,7 +52,7 @@ function resolveLogFile(): string {
 
 function resolveLevel(): string {
   try {
-    const loader = new jsbos.ConfigLoader();
+    const loader = new ConfigLoader();
     loader.discover();
     const config = JSON.parse(loader.loadSync());
     return config?.logging?.level || process.env['TRINNO_LOG_LEVEL'] || 'error';
@@ -66,7 +66,7 @@ function shouldLogToConsole(): boolean {
   if (envForce === '1' || envForce === 'true') return true;
   if (envForce === '0' || envForce === 'false') return false;
   try {
-    const loader = new jsbos.ConfigLoader();
+    const loader = new ConfigLoader();
     loader.discover();
     const config = JSON.parse(loader.loadSync());
     if (config?.logging?.console !== undefined) return config.logging.console;

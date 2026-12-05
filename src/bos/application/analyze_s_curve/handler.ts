@@ -54,9 +54,19 @@ export class AnalyzeSCurveHandler {
       };
 
       const trlResult = await this.trlAssessor.assess(trlInput);
-      s1TRL = trlResult.s1TRL;
-      s2TRLRange = trlResult.s2TRLRange;
-      trlReconciliation = trlResult.reconciliation;
+      if (trlResult.degraded) {
+        // No assessment was produced: say so instead of reporting the fallback
+        // TRL level as if the model had measured it. A level the user supplied
+        // is their own data, so that one is still reported.
+        trlReconciliation = command.trl
+          ? `TRL assessment unavailable: the model returned no usable assessment (${trlResult.degraded.reason}). Reporting the user-provided TRL ${command.trl}/9 instead.`
+          : `TRL assessment unavailable: the model returned no usable assessment (${trlResult.degraded.reason}). No TRL is reported for this technology.`;
+        if (command.trl) s1TRL = trlResult.s1TRL;
+      } else {
+        s1TRL = trlResult.s1TRL;
+        s2TRLRange = trlResult.s2TRLRange;
+        trlReconciliation = trlResult.reconciliation;
+      }
     }
 
     const svg = this.svgGenerator.generate(sCurve, {

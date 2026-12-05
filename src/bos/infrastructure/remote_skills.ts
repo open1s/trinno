@@ -103,7 +103,7 @@ export function parseRemoteSkillsFromConfigJson(configJson: string): RemoteSkill
 
 export function loadRemoteSkillsFromBosConfig(): RemoteSkillEntry[] {
   try {
-    const { ConfigLoader } = require('@open1s/jsbos');
+    const { ConfigLoader } = require('@open1s/ezbos');
     const loader = new ConfigLoader();
     loader.discover();
     const configJson = loader.loadSync();

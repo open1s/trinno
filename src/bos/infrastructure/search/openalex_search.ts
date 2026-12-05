@@ -1,9 +1,18 @@
 import { SearchResult, SearchQuery, SearchService } from '../../domain/solution/search_port.js';
 import { ReferenceSourceType } from '../../domain/solution/external_reference.js';
+import {
+  SearchUnavailableError,
+  classifySearchFailure,
+} from './search_errors.js';
 
 export interface OpenAlexConfig {
   baseUrl?: string;
 }
+
+/** Backend name carried by every thrown failure. */
+const SOURCE = 'openalex';
+
+const DEFAULT_SELECT = 'title,doi,abstract_inverted_index,publication_date,authorships,primary_location';
 
 function reconstructAbstract(invertedIndex: Record<string, number[]> | null | undefined): string {
   if (!invertedIndex || typeof invertedIndex !== 'object') return '';
@@ -36,48 +45,71 @@ export class OpenAlexSearchService implements SearchService {
     return [];
   }
 
-  async searchPatents(query: string, maxResults = 5): Promise<SearchResult[]> {
+  /**
+   * Run one `/works` query and return its works.
+   *
+   * Throws {@link SearchUnavailableError} for a transport failure, a non-2xx
+   * status or a body that is not JSON; an empty `results` array is the only
+   * path that yields no works, because that is a live backend with no matches.
+   */
+  private async requestWorks(search: string, maxResults: number, select: string): Promise<any[]> {
     const baseUrl = this.config.baseUrl || 'https://api.openalex.org';
+    const url = `${baseUrl}/works?search=${encodeURIComponent(search)}&per_page=${maxResults}&select=${select}`;
 
+    let response: Response;
+    try {
+      response = await fetch(url);
+    } catch (e: unknown) {
+      const detail = e instanceof Error ? e.message : String(e);
+      throw new SearchUnavailableError(
+        SOURCE,
+        classifySearchFailure({ message: detail }),
+        detail || 'request failed',
+        { cause: e },
+      );
+    }
+
+    if (!response.ok) {
+      throw new SearchUnavailableError(
+        SOURCE,
+        classifySearchFailure({ status: response.status, message: `HTTP ${response.status}` }),
+        `HTTP ${response.status} from ${baseUrl}/works`,
+      );
+    }
+
+    let data: any;
+    try {
+      data = await response.json();
+    } catch (e: unknown) {
+      throw new SearchUnavailableError(SOURCE, 'unknown', 'response was not valid JSON', { cause: e });
+    }
+
+    return Array.isArray(data?.results) ? data.results : [];
+  }
+
+  async searchPatents(query: string, maxResults = 5): Promise<SearchResult[]> {
     // OpenAlex has limited patent support. The `types` filter uses work-type
     // IDs; patent-type works exist but are rare.  Search broadly and let
     // the relevance scoring do the filtering — this gives better coverage
     // than filtering on a narrow type that may not match.
-    try {
-      const response = await fetch(
-        `${baseUrl}/works?search=${encodeURIComponent(query)}&per_page=${maxResults}&select=title,doi,abstract_inverted_index,publication_date,authorships,primary_location,type`,
-      );
+    const works = await this.requestWorks(
+      query,
+      maxResults,
+      `${DEFAULT_SELECT},type`,
+    );
 
-      if (response.ok) {
-        const data: any = await response.json();
-        const works = data.results || [];
-
-        return works.map((w: any) => ({
-          title: w.title || 'Unknown',
-          url: w.primary_location?.landing_page_url || w.doi || '',
-          snippet: reconstructAbstract(w.abstract_inverted_index) || '',
-          sourceType: w.type?.toLowerCase().includes('patent') ? 'patent' as ReferenceSourceType : 'paper' as ReferenceSourceType,
-          publishedDate: w.publication_date || undefined,
-          authors: w.authorships?.map((a: any) => a.author?.display_name).filter(Boolean) || undefined,
-        }));
-      }
-    } catch {
-    }
-
-    return [];
+    return works.map((w: any) => ({
+      title: w.title || 'Unknown',
+      url: w.primary_location?.landing_page_url || w.doi || '',
+      snippet: reconstructAbstract(w.abstract_inverted_index) || '',
+      sourceType: w.type?.toLowerCase().includes('patent') ? 'patent' as ReferenceSourceType : 'paper' as ReferenceSourceType,
+      publishedDate: w.publication_date || undefined,
+      authors: w.authorships?.map((a: any) => a.author?.display_name).filter(Boolean) || undefined,
+    }));
   }
 
   async searchPapers(query: string, maxResults = 5): Promise<SearchResult[]> {
-    const baseUrl = this.config.baseUrl || 'https://api.openalex.org';
-
-    const response = await fetch(
-      `${baseUrl}/works?search=${encodeURIComponent(query)}&per_page=${maxResults}&select=title,doi,abstract_inverted_index,publication_date,authorships,primary_location`,
-    );
-
-    if (!response.ok) return [];
-
-    const data: any = await response.json();
-    const works = data.results || [];
+    const works = await this.requestWorks(query, maxResults, DEFAULT_SELECT);
 
     return works.map((w: any) => ({
       title: w.title || 'Unknown Paper',
@@ -90,16 +122,7 @@ export class OpenAlexSearchService implements SearchService {
   }
 
   async searchTechSolutions(query: string, maxResults = 5): Promise<SearchResult[]> {
-    const baseUrl = this.config.baseUrl || 'https://api.openalex.org';
-
-    const response = await fetch(
-      `${baseUrl}/works?search=${encodeURIComponent(query + ' engineering solution')}&per_page=${maxResults}&select=title,doi,abstract_inverted_index,publication_date,authorships,primary_location`,
-    );
-
-    if (!response.ok) return [];
-
-    const data: any = await response.json();
-    const works = data.results || [];
+    const works = await this.requestWorks(`${query} engineering solution`, maxResults, DEFAULT_SELECT);
 
     return works.map((w: any) => ({
       title: w.title || '',

@@ -10,6 +10,12 @@ export interface Session {
   updatedAt: number;
   messages: ChatMessage[];
   compactedSummary?: string;
+  /**
+   * How many leading messages `compactedSummary` already covers. Kept on the
+   * session so each turn summarises only the newly-eligible history instead of
+   * re-summarising (and re-appending) the same prefix forever.
+   */
+  compactedThrough?: number;
   isCompacted: boolean;
   brainOsSession?: string;
   totalInputTokens?: number;

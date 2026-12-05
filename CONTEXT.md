@@ -27,7 +27,8 @@ For multi-file work:
 
 ### Core concepts
 
-- **Notebook Context**: auto-extracted snapshot of the active notebook's cells (one per cell, truncated at `maxCharsPerCell`). Used as implicit prompt prefix.
+- **Notebook Context**: auto-extracted snapshot of the active notebook's cells (one per cell, truncated at `maxCharsPerCell`). Part of the Auto Context block (see below).
+- **Auto Context**: machine-generated, per-turn context block (`<auto_context>`) injected as a prefix on the user message. Two halves: the extension snapshots what only VS Code knows (`src/chat/auto_context.ts` — active editor, cursor, selection, open tabs, notebook cells) and the worker adds what it can read itself (`src/bos/infrastructure/context/auto_context.ts` — project instruction files, git state, bounded workspace map). Budgeted per section by `[context] auto_inject_budget`; rebuilt every turn because the agent is reused across messages, so a system-prompt snapshot would pin turn one's environment forever. `/context` prints the block that was actually sent.
 - **Attachment**: user-initiated context injection via Send Selection / Send Current File / Choose File. Each attachment is either **inlined** (full content embedded in message) or sent as a **file reference** (the LLM uses `read_file` tool to fetch content on demand).
 - **File Reference**: a lightweight attachment format consisting of a workspace-relative path, line range, and a short preview (~200 chars / 3-5 lines). Triggers the LLM's `read_file` tool for full content.
 - **Hybrid Attachment Strategy**: content ≤ `maxCharsPerAttachment` is inlined; larger content is sent as a file reference + preview. Whole notebooks are always sent as references with cell-header previews.

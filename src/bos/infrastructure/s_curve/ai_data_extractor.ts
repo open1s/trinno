@@ -2,6 +2,7 @@ import { Agent, BrainOS } from '@open1s/ezbos';
 import { getAgentFactory, initAgentFactory } from '../agent-factory.js';
 import { getModelConfig } from '../config/model-config.js';
 import { streamAgent } from '../ai/streaming.js';
+import { degraded, DegradedValue } from '../ai/ai-degraded.js';
 import { createModuleLogger } from '../logging/logger.js';
 import { CachedSearchService } from '../search/cached_search.js';
 import { SearchResult } from '../../domain/solution/search_port.js';
@@ -24,6 +25,110 @@ export interface AiSCurveDataResult {
   reasoning: string;
   rawResponse?: string | undefined;
   searchSnippets?: Array<{ title: string; snippet: string; url: string; date: string }> | undefined;
+  /** Set when the model reply could not be read: nothing here was extracted from the model. */
+  degraded?: DegradedValue;
+}
+
+/** Milestone text plus the search excerpts that support it. */
+function buildMilestoneFact(m: any, rawSnippets?: AiSCurveDataResult['searchSnippets']): string {
+  const facts: string[] = [];
+  const label = String(m.label || '');
+  const desc = String(m.description || '');
+
+  facts.push(`Milestone: ${label}`);
+  facts.push(`Description: ${desc}`);
+
+  if (rawSnippets && rawSnippets.length > 0) {
+    const relevantSnippets = rawSnippets.filter(
+      s => s.snippet.toLowerCase().includes(label.toLowerCase().split(' ')[0] ?? '') ||
+           s.title.toLowerCase().includes(label.toLowerCase().split(' ')[0] ?? ''),
+    );
+    if (relevantSnippets.length > 0) {
+      facts.push(`\nSupporting Search Evidence:`);
+      relevantSnippets.slice(0, 3).forEach(s => {
+        facts.push(`  - [${s.title}](${s.url}) (${s.date})`);
+        facts.push(`    "${s.snippet.substring(0, 200)}"`);
+      });
+    }
+  }
+
+  return facts.join('\n');
+}
+
+/** Empty result for a readable reply that contained no data - a valid answer, not a failure. */
+function emptyExtraction(searchResults: SearchResult[], rawResponse?: string): AiSCurveDataResult {
+  return {
+    dataPoints: [],
+    milestones: [],
+    sources: searchResults.map(r => r.url),
+    reasoning: 'The model found no performance data points or milestones in the search results. 0 data points is a valid extraction result, not a failure.',
+    rawResponse,
+  };
+}
+
+/**
+ * Empty result for a reply that could not be read, marked so no caller reports
+ * "no data" as a finding about the technology. Pure: testable without a model.
+ */
+export function fallbackExtractedData(
+  searchResults: SearchResult[],
+  reason: string,
+  rawResponse?: string,
+): AiSCurveDataResult {
+  return {
+    dataPoints: [],
+    milestones: [],
+    sources: searchResults.map(r => r.url),
+    reasoning: `S-curve data extraction unavailable due to an LLM failure (${reason}). No data points or milestones could be extracted. Provide specific performance data (year + performance value pairs) for accurate S-curve analysis.`,
+    rawResponse,
+    degraded: degraded(reason),
+  };
+}
+
+/** Read the model's extraction JSON. Pure, so the fallback is testable without a model. */
+export function parseExtractedData(
+  response: string,
+  searchResults: SearchResult[],
+  rawSnippets?: AiSCurveDataResult['searchSnippets'],
+): AiSCurveDataResult {
+  try {
+    const jsonMatch = (response || '').match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      const dataPoints = (parsed.dataPoints || []).map((dp: any) => ({
+        x: typeof dp.x === 'number' && !isNaN(dp.x) ? dp.x : Number(dp.x),
+        y: typeof dp.y === 'number' && !isNaN(dp.y) ? dp.y : Number(dp.y),
+        source: dp.source,
+      })).filter((dp: { x: number; y: number }) => !isNaN(dp.x) && !isNaN(dp.y));
+
+      const milestones: Milestone[] = (parsed.milestones || []).map((m: any) => ({
+        year: typeof m.year === 'number' && !isNaN(m.year) ? m.year : Number(m.year),
+        label: String(m.label || ''),
+        description: String(m.description || ''),
+        type: m.type as Milestone['type'],
+        rawFact: buildMilestoneFact(m, rawSnippets),
+      })).filter((m: Milestone) => !isNaN(m.year));
+
+      if (dataPoints.length === 0) {
+        return emptyExtraction(searchResults, response);
+      }
+
+      return {
+        dataPoints,
+        milestones,
+        sources: parsed.sources || searchResults.map(r => r.url),
+        reasoning: parsed.reasoning || 'AI extracted data points with full lifecycle coverage',
+        rawResponse: response,
+        searchSnippets: rawSnippets,
+      };
+    }
+  } catch (err) {
+    log.warn({ err: String(err) }, 'S-curve data extractor: model output was not valid JSON, using fallback');
+    return fallbackExtractedData(searchResults, 'model output was not valid JSON', response);
+  }
+
+  log.warn('S-curve data extractor: model returned no JSON object, using fallback');
+  return fallbackExtractedData(searchResults, 'model returned no JSON object', response);
 }
 
 export class AiSCurveDataExtractor {
@@ -54,7 +159,7 @@ async initialize(): Promise<void> {
     initAgentFactory(this.brain);
 
     const factory = getAgentFactory();
-    const mc = getModelConfig();
+    const mc = getModelConfig('extract');
     const builder = factory.create({
       name: 'triz-scurve-data-extractor',
       systemPrompt: buildSCurveDataExtractorPrompt(langPrefix),
@@ -144,80 +249,7 @@ ${getLanguagePrompt(this.locale.language)}`;
   }
 
   private parseResponse(response: string, searchResults: SearchResult[], rawSnippets?: AiSCurveDataResult['searchSnippets']): AiSCurveDataResult {
-    try {
-      const jsonMatch = response.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        const dataPoints = (parsed.dataPoints || []).map((dp: any) => ({
-          x: typeof dp.x === 'number' && !isNaN(dp.x) ? dp.x : Number(dp.x),
-          y: typeof dp.y === 'number' && !isNaN(dp.y) ? dp.y : Number(dp.y),
-          source: dp.source,
-        })).filter((dp: { x: number; y: number }) => !isNaN(dp.x) && !isNaN(dp.y));
-
-        const milestones: Milestone[] = (parsed.milestones || []).map((m: any) => ({
-          year: typeof m.year === 'number' && !isNaN(m.year) ? m.year : Number(m.year),
-          label: String(m.label || ''),
-          description: String(m.description || ''),
-          type: m.type as Milestone['type'],
-          rawFact: this.buildMilestoneFact(m, rawSnippets),
-        })).filter((m: Milestone) => !isNaN(m.year));
-
-        // If no data points returned, generate lifecycle-spanning defaults
-        if (dataPoints.length === 0) {
-          return this.generateLifecycleDefaults(searchResults, response);
-        }
-
-        return {
-          dataPoints,
-          milestones,
-          sources: parsed.sources || searchResults.map(r => r.url),
-          reasoning: parsed.reasoning || 'AI extracted data points with full lifecycle coverage',
-          rawResponse: response,
-          searchSnippets: rawSnippets,
-        };
-      }
-    } catch (err) {
-      log.warn({ err: String(err) }, 'S-curve data extractor: model output was not valid JSON, using fallback');
-      return this.generateLifecycleDefaults(searchResults, response);
-    }
-
-    log.warn('S-curve data extractor: model returned no JSON object, using fallback');
-    return this.generateLifecycleDefaults(searchResults, response);
-  }
-
-  private buildMilestoneFact(m: any, rawSnippets?: AiSCurveDataResult['searchSnippets']): string {
-    const facts: string[] = [];
-    const label = String(m.label || '');
-    const desc = String(m.description || '');
-
-    facts.push(`Milestone: ${label}`);
-    facts.push(`Description: ${desc}`);
-
-    if (rawSnippets && rawSnippets.length > 0) {
-      const relevantSnippets = rawSnippets.filter(
-        s => s.snippet.toLowerCase().includes(label.toLowerCase().split(' ')[0] ?? '') ||
-             s.title.toLowerCase().includes(label.toLowerCase().split(' ')[0] ?? ''),
-      );
-      if (relevantSnippets.length > 0) {
-        facts.push(`\nSupporting Search Evidence:`);
-        relevantSnippets.slice(0, 3).forEach(s => {
-          facts.push(`  - [${s.title}](${s.url}) (${s.date})`);
-          facts.push(`    "${s.snippet.substring(0, 200)}"`);
-        });
-      }
-    }
-
-    return facts.join('\n');
-  }
-
-  private generateLifecycleDefaults(searchResults: SearchResult[], rawResponse?: string): AiSCurveDataResult {
-    return {
-      dataPoints: [],
-      milestones: [],
-      sources: searchResults.map(r => r.url),
-      reasoning: 'FALLBACK: S-curve data extraction failed. No real data points or milestones available. Provide specific performance data (year + performance value pairs) for accurate S-curve analysis.',
-      rawResponse,
-    };
+    return parseExtractedData(response, searchResults, rawSnippets);
   }
 
   async close(): Promise<void> {

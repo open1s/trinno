@@ -1,0 +1,24 @@
+schema_version = 0
+
+[general]
+
+[agent]
+system_prompt = ""
+complete = false
+permission = "danger-full-access"
+bash_enabled = true
+file_tools_enabled = true
+web_tools_enabled = true
+parallel_tool_calls = true
+memory_enabled = true
+memory_capture = false
+context_budget = 131072
+llm_timeout_secs = 3600
+llm_max_retries = 3
+shell_timeout_secs = 300
+mcp_servers = []
+
+[disabled]
+tools = []
+skills = []
+extensions = []

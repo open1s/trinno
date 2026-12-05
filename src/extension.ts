@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { registerChatPanel } from './chat/panel';
 import { disposeAgent } from './chat/agent';
 import { ensureConfigTemplate } from './chat/settings';
-import { initTracing } from '@open1s/jsbos';
+import { initTracing } from '@open1s/ezbos';
 
 const CONFIG_TOML = require('os').homedir() + '/.bos/conf/config.toml';
 

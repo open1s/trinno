@@ -1,5 +1,5 @@
 import { setGlobalDispatcher, ProxyAgent } from 'undici';
-import * as jsbos from '@open1s/jsbos';
+import { ConfigLoader } from '@open1s/ezbos';
 import { createModuleLogger } from '../logging/logger.js';
 
 const log = createModuleLogger('proxy');
@@ -11,7 +11,7 @@ export function setupProxy(): void {
   bootstrapped = true;
 
   try {
-    const loader = new jsbos.ConfigLoader();
+    const loader = new ConfigLoader();
     loader.discover();
     const configJson = loader.loadSync();
     const config = JSON.parse(configJson);
@@ -33,7 +33,7 @@ export function setupProxy(): void {
 
 export function isProxyConfigured(): boolean {
   try {
-    const loader = new jsbos.ConfigLoader();
+    const loader = new ConfigLoader();
     loader.discover();
     const config = JSON.parse(loader.loadSync());
     return !!(config?.proxy?.http_proxy || config?.proxy?.https_proxy);

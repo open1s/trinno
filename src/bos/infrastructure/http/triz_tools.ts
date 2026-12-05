@@ -9,6 +9,7 @@ import { EvaluateIdealityHandler } from '../../application/evaluate_ideality/han
 import { AnalyzeContradictionHandler } from '../../application/analyze_contradiction/handler.js';
 import { AiTrizAgent } from '../ai/triz_ai_agent.js';
 import { CachedSearchService } from '../search/cached_search.js';
+import { toSearchUnavailable } from '../search/search_errors.js';
 
 import { AnalyzeSCurveHandler } from '../../application/analyze_s_curve/handler.js';
 import { AiSCurveEstimator } from '../s_curve/ai_estimator.js';
@@ -18,8 +19,29 @@ import { getParameterByIndex } from '../../domain/principle/parameters.js';
 import type { ExtractedDataPoint } from '../s_curve/ai_data_extractor.js';
 import type { TRLLevel } from '../../domain/s_curve/value_objects.js';
 import { ArizEngine } from '../../domain/ariz/engine.js';
+import {
+  MATRIX_FILE_REL_PATH,
+  appendMatrixRows,
+  loadDedupedMatrix,
+} from '../triz/contradiction_matrix_store.js';
+import { formatDedupeSummary } from '../triz/contradiction_dedup.js';
+import type { ContradictionRow } from '../triz/contradiction_dedup.js';
 
 const sCurveDataCache = new Map<string, ExtractedDataPoint[]>();
+
+/** The workspace the recorded matrix lives in (same root the goal tools use). */
+function matrixWorkspaceRoot(): string {
+  return (globalThis as any).__TRP_WORKSPACE_ROOT || process.cwd();
+}
+
+/**
+ * A per-target rejection keeps its source and classified kind visible in the
+ * `errors` array, so the model can tell "backend down" from "no matches".
+ */
+function describeSearchFailure(label: string, reason: unknown): string {
+  const failure = toSearchUnavailable(label, reason);
+  return `${label}: ${failure.detail} [${failure.source}/${failure.kind}]`;
+}
 
 export function createTrizTools(
   principleEngine: PrincipleEngine,
@@ -132,11 +154,74 @@ export function createTrizTools(
             worseningName,
             description,
           );
+          if (!result || !result.trim()) {
+            // An empty analysis is an LLM failure, not a finding about the contradiction.
+            return err('The model returned no contradiction analysis; nothing is reported rather than a placeholder. Retry, or use action="lookup" for the deterministic principles.');
+          }
           return ok({ analysis: result });
         }
         return err(`Unknown action: ${action}. Use "analyze", "lookup", or "ai".`);
       } catch (e: any) {
         return err(e.message);
+      }
+    },
+  });
+
+  // The recorded matrix is what the agent accumulates, not the canonical 39x39
+  // table: the same contradiction arrives repeatedly as "Speed vs Loss of
+  // energy" and "参数 9 - speed vs loss of energy". Every read goes through the
+  // dedup module, so the model sees each contradiction once and principle
+  // statistics stop being skewed by repeats.
+  const matrixTool = defineTool({
+    name: 'triz_matrix',
+    description:
+      'Read or append the recorded contradiction matrix: rows of improving parameter A vs worsening parameter B plus the inventive principles applied. Every read is deduplicated — wording variants of the same A vs B pair merge into one row (principles unioned without loss, counts summed, first wording kept) and the result states "N duplicate contradictions merged". Stored at <workspace>/.trinno/contradictions-matrix.json; reading never rewrites that file. Use triz_contradiction action="lookup" for the canonical Altshuller cell of a parameter pair.',
+    parameters: z.object({
+      action: z.enum(['list', 'record']).describe('One of: "list" (read the deduped matrix), "record" (append rows)'),
+      rows: z
+        .array(
+          z.object({
+            improving: z.string().describe('Improving parameter, e.g. "Speed" or "参数 9 - Speed"'),
+            worsening: z.string().describe('Worsening parameter, e.g. "Loss of energy"'),
+            principles: z.array(z.union([z.string(), z.number()])).optional().describe('Inventive principle indices or names'),
+            count: z.number().optional().describe('How often the contradiction was observed'),
+            frequency: z.number().optional().describe('Alias for count'),
+          }),
+        )
+        .optional()
+        .describe('Rows to append (required for action="record")'),
+    }),
+    execute: ({ action, rows }) => {
+      const root = matrixWorkspaceRoot();
+      try {
+        if (action === 'record') {
+          if (!rows || rows.length === 0) return err('action="record" requires rows (at least one improving/worsening pair).');
+          const written = appendMatrixRows(root, rows as ContradictionRow[]);
+          const matrix = loadDedupedMatrix(root);
+          return ok({
+            written: written.appended,
+            rowCount: matrix.rows.length,
+            storedRowCount: written.total,
+            merged: matrix.merged,
+            message: formatDedupeSummary(matrix.merged),
+            source: written.source,
+            duplicates: matrix.duplicates,
+          });
+        }
+        const matrix = loadDedupedMatrix(root);
+        return ok({
+          rowCount: matrix.rows.length,
+          storedRowCount: matrix.storedRowCount,
+          merged: matrix.merged,
+          message: matrix.message,
+          duplicates: matrix.duplicates,
+          rows: matrix.rows,
+          source: matrix.source,
+          exists: matrix.exists,
+          ...(matrix.exists ? {} : { hint: `No matrix recorded yet. action="record" appends rows to ${MATRIX_FILE_REL_PATH}.` }),
+        });
+      } catch (e: unknown) {
+        return err(e instanceof Error ? e.message : String(e));
       }
     },
   });
@@ -294,6 +379,11 @@ export function createTrizTools(
             });
           }
           const result = await aiSCurveDataExtractor.extractData(technologyName, performanceMetric);
+          if (result.degraded) {
+            // Nothing was extracted: an empty list here would read as "no such
+            // data exists", which is a finding the model never produced.
+            return err(`S-curve data extraction unavailable: an LLM failure (${result.degraded.reason}) meant no data points could be extracted. This is NOT evidence that ${technologyName} has no historical ${performanceMetric} data.`);
+          }
           if (result.dataPoints.length > 0) sCurveDataCache.set(key, result.dataPoints);
           return ok({
             technology: technologyName,
@@ -309,6 +399,10 @@ export function createTrizTools(
         if (action === 'enrich') {
           if (!aiSCurveEstimator) return err('AI S-Curve estimator not configured');
           const result = await aiSCurveEstimator.estimate(technologyName, performanceMetric);
+          if (result.degraded) {
+            // The defaults are a shape to plot, not an estimate: return none.
+            return err(`S-curve parameter estimate unavailable: an LLM failure (${result.degraded.reason}) meant no estimate was produced. No L, k or t0 values are reported.`);
+          }
           return ok({
             technology: technologyName,
             estimatedParameters: result.estimatedParameters,
@@ -363,9 +457,9 @@ export function createTrizTools(
           const papers = papersResult.status === 'fulfilled' ? papersResult.value : [];
           const tech = techResult.status === 'fulfilled' ? techResult.value : [];
           const errors: string[] = [];
-          if (patentsResult.status === 'rejected') errors.push(`patents: ${patentsResult.reason?.message || patentsResult.reason}`);
-          if (papersResult.status === 'rejected') errors.push(`papers: ${papersResult.reason?.message || papersResult.reason}`);
-          if (techResult.status === 'rejected') errors.push(`tech: ${techResult.reason?.message || techResult.reason}`);
+          if (patentsResult.status === 'rejected') errors.push(describeSearchFailure('patents', patentsResult.reason));
+          if (papersResult.status === 'rejected') errors.push(describeSearchFailure('papers', papersResult.reason));
+          if (techResult.status === 'rejected') errors.push(describeSearchFailure('tech', techResult.reason));
           return ok({
             target: 'all',
             patents: { count: patents.length, results: patents },
@@ -593,6 +687,7 @@ export function createTrizTools(
     principles,
     parameters,
     contradiction,
+    matrixTool,
     insight,
     suField,
     ideality,

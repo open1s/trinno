@@ -2,6 +2,7 @@ import { Agent, BrainOS } from '@open1s/ezbos';
 import { getAgentFactory, initAgentFactory } from '../agent-factory.js';
 import { getModelConfig } from '../config/model-config.js';
 import { streamAgent } from '../ai/streaming.js';
+import { degraded, DegradedValue } from '../ai/ai-degraded.js';
 import { createModuleLogger } from '../logging/logger.js';
 import {
   TRLAssessment,
@@ -37,6 +38,93 @@ export interface TRLAssessmentResult {
   s1TRL: TRLAssessment;
   s2TRLRange: TRLRange;
   reconciliation: string;
+  /** Set when the model produced nothing usable: the levels above are deterministic defaults, not an assessment. */
+  degraded?: DegradedValue;
+}
+
+function clampTRL(value: number): TRLLevel {
+  const clamped = Math.max(1, Math.min(9, Math.round(value)));
+  return clamped as TRLLevel;
+}
+
+/** Deterministic assessment used when the model reply cannot be read. */
+function defaultTrlAssessment(input: TRLAssessmentInput): TRLAssessmentResult {
+  const defaultLevel: TRLLevel = input.userProvidedTRL || 3;
+
+  return {
+    s1TRL: {
+      level: defaultLevel,
+      title: TRL_TITLES[defaultLevel],
+      description: TRL_DESCRIPTIONS[defaultLevel],
+      evidence: [],
+      confidence: input.userProvidedTRL ? 0.9 : 0.3,
+      reasoning: input.userProvidedTRL
+        ? `User-provided TRL ${defaultLevel}. ${input.userReasoning || ''}`
+        : 'Default assessment. Provide search results for accurate TRL evaluation.',
+      isUserProvided: !!input.userProvidedTRL,
+    },
+    s2TRLRange: {
+      min: 1,
+      max: 3,
+      mostLikely: 2,
+      reasoning: 'Default S2 range. Next-gen technology typically in early TRL stages.',
+    },
+    reconciliation: 'Insufficient data for reconciliation. Provide search results for detailed analysis.',
+  };
+}
+
+/** The defaults, marked so no caller mistakes them for a model assessment. */
+export function fallbackTrlAssessment(input: TRLAssessmentInput, reason: string): TRLAssessmentResult {
+  return { ...defaultTrlAssessment(input), degraded: degraded(reason) };
+}
+
+/**
+ * Read the model's TRL JSON. Pure, so the fallback is testable without a model.
+ * A reply that is missing or unparsable yields marked defaults, never a bare
+ * level 3 that reads like a real assessment.
+ */
+export function parseTrlAssessment(response: string, input: TRLAssessmentInput): TRLAssessmentResult {
+  try {
+    const jsonMatch = (response || '').match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+
+      const s1Level = clampTRL(parsed.s1TRL?.level || 3);
+      const s2Min = clampTRL(parsed.s2TRLRange?.min || 1);
+      const s2Max = clampTRL(parsed.s2TRLRange?.max || 3);
+      const s2MostLikely = clampTRL(parsed.s2TRLRange?.mostLikely || 2);
+
+      return {
+        s1TRL: {
+          level: s1Level,
+          title: TRL_TITLES[s1Level],
+          description: TRL_DESCRIPTIONS[s1Level],
+          evidence: (parsed.s1TRL?.evidence || []).map((e: any) => ({
+            source: e.source || 'AI assessment',
+            trlLevelSupported: clampTRL(e.trlLevelSupported || s1Level),
+            confidence: Math.max(0, Math.min(1, e.confidence || 0.5)),
+            snippet: e.snippet || '',
+          })),
+          confidence: Math.max(0, Math.min(1, parsed.s1TRL?.confidence || 0.5)),
+          reasoning: parsed.s1TRL?.reasoning || 'AI assessment based on available evidence',
+          isUserProvided: !!input.userProvidedTRL,
+        },
+        s2TRLRange: {
+          min: s2Min,
+          max: s2Max,
+          mostLikely: s2MostLikely,
+          reasoning: parsed.s2TRLRange?.reasoning || 'AI estimate for next-gen technology',
+        },
+        reconciliation: parsed.reconciliation || 'TRL and S-Curve stages are aligned',
+      };
+    }
+  } catch (err) {
+    log.warn({ err: String(err) }, 'TRL assessor: model output was not valid JSON, using default assessment');
+    return fallbackTrlAssessment(input, 'model output was not valid JSON');
+  }
+
+  log.warn('TRL assessor: model returned no JSON object, using default assessment');
+  return fallbackTrlAssessment(input, 'model returned no JSON object');
 }
 
 export class TRLAssessor {
@@ -69,7 +157,7 @@ export class TRLAssessor {
     initAgentFactory(this.brain);
 
     const factory = getAgentFactory();
-    const mc = getModelConfig();
+    const mc = getModelConfig('extract');
     const builder = factory.create({
       name: 'triz-trl-assessor',
       systemPrompt: buildTrlAssessorPrompt(langPrefix, criteriaSummary),
@@ -151,81 +239,7 @@ Return JSON with:
 ${getLanguagePrompt(this.locale.language)}`;
 
     const response = await streamAgent(this.agent!, prompt);
-    return this.parseResponse(response, input);
-  }
-
-  private parseResponse(response: string, input: TRLAssessmentInput): TRLAssessmentResult {
-    try {
-      const jsonMatch = response.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-
-        const s1Level = this.clampTRL(parsed.s1TRL?.level || 3);
-        const s2Min = this.clampTRL(parsed.s2TRLRange?.min || 1);
-        const s2Max = this.clampTRL(parsed.s2TRLRange?.max || 3);
-        const s2MostLikely = this.clampTRL(parsed.s2TRLRange?.mostLikely || 2);
-
-        return {
-          s1TRL: {
-            level: s1Level,
-            title: TRL_TITLES[s1Level],
-            description: TRL_DESCRIPTIONS[s1Level],
-            evidence: (parsed.s1TRL?.evidence || []).map((e: any) => ({
-              source: e.source || 'AI assessment',
-              trlLevelSupported: this.clampTRL(e.trlLevelSupported || s1Level),
-              confidence: Math.max(0, Math.min(1, e.confidence || 0.5)),
-              snippet: e.snippet || '',
-            })),
-            confidence: Math.max(0, Math.min(1, parsed.s1TRL?.confidence || 0.5)),
-            reasoning: parsed.s1TRL?.reasoning || 'AI assessment based on available evidence',
-            isUserProvided: !!input.userProvidedTRL,
-          },
-          s2TRLRange: {
-            min: s2Min,
-            max: s2Max,
-            mostLikely: s2MostLikely,
-            reasoning: parsed.s2TRLRange?.reasoning || 'AI estimate for next-gen technology',
-          },
-          reconciliation: parsed.reconciliation || 'TRL and S-Curve stages are aligned',
-        };
-      }
-    } catch (err) {
-      log.warn({ err: String(err) }, 'TRL assessor: model output was not valid JSON, using default assessment');
-      return this.getDefaultAssessment(input);
-    }
-
-    log.warn('TRL assessor: model returned no JSON object, using default assessment');
-    return this.getDefaultAssessment(input);
-  }
-
-  private getDefaultAssessment(input: TRLAssessmentInput): TRLAssessmentResult {
-    const defaultLevel: TRLLevel = input.userProvidedTRL || 3;
-
-    return {
-      s1TRL: {
-        level: defaultLevel,
-        title: TRL_TITLES[defaultLevel],
-        description: TRL_DESCRIPTIONS[defaultLevel],
-        evidence: [],
-        confidence: input.userProvidedTRL ? 0.9 : 0.3,
-        reasoning: input.userProvidedTRL
-          ? `User-provided TRL ${defaultLevel}. ${input.userReasoning || ''}`
-          : 'Default assessment. Provide search results for accurate TRL evaluation.',
-        isUserProvided: !!input.userProvidedTRL,
-      },
-      s2TRLRange: {
-        min: 1,
-        max: 3,
-        mostLikely: 2,
-        reasoning: 'Default S2 range. Next-gen technology typically in early TRL stages.',
-      },
-      reconciliation: 'Insufficient data for reconciliation. Provide search results for detailed analysis.',
-    };
-  }
-
-  private clampTRL(value: number): TRLLevel {
-    const clamped = Math.max(1, Math.min(9, Math.round(value)));
-    return clamped as TRLLevel;
+    return parseTrlAssessment(response, input);
   }
 
   async close(): Promise<void> {

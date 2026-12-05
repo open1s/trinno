@@ -46,6 +46,7 @@ import {
   sandboxCommand,
   downloadCommand,
   arizCommand,
+  contextCommand,
   readGoalForWorker,
   writeGoalForWorker,
   isGoalActive,
@@ -65,7 +66,9 @@ import {
 import { ToolPermissionConfig, McpServerConfig } from './infrastructure/config/toolPermissions.js';
 import { initApprovalBus, sendApprovalResponse, setApprovalEmitter, cancelAllPendingApprovals } from './infrastructure/config/toolPermissionHook.js';
 import { getTypstLspClient, closeTypstLspClient } from './infrastructure/lsp/typst_lsp.js';
+import { collectAutoContext, readAutoContextConfig } from './infrastructure/context/auto_context.js';
 import { createModuleLogger } from './infrastructure/logging/logger.js';
+import { resolveToolResult } from './infrastructure/ai/tool-result-token.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -164,6 +167,7 @@ slashRegistry.register(goalCommand, ['g']);
 slashRegistry.register(autoCommand, ['a', 'autoresearch']);
 slashRegistry.register(sandboxCommand, ['sb']);
 slashRegistry.register(downloadCommand, ['d', 'dl', 'get']);
+slashRegistry.register(contextCommand, ['ctx']);
 
 
 function loadSkillsFromDir(dirPath: string): void {
@@ -1443,6 +1447,30 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
     }
   }
 
+  // Automatic context injection: one <auto_context> snapshot per turn (editor /
+  // notebook snapshot from the extension host, project instruction files, git
+  // state, workspace layout). Rebuilt every turn rather than baked into the
+  // system prompt — the agent is reused across messages in a session, so a
+  // prompt-level snapshot would keep describing the first turn for the whole
+  // session. Collection never fails the turn.
+  try {
+    const autoContextConfig = readAutoContextConfig();
+    (globalThis as any).__TRP_AUTO_CONTEXT_CONFIG = { enabled: autoContextConfig.enabled };
+    const autoContext = collectAutoContext({
+      workspaceRoot: wsRoot,
+      extensionContext: typeof context === 'string' ? context : null,
+      config: autoContextConfig,
+    });
+    if (autoContext.text) {
+      log.debug({ sections: autoContext.sections, chars: autoContext.chars }, '[AUTO-CONTEXT] injected');
+      // Kept for `/context`, so the user can audit exactly what the model saw.
+      (globalThis as any).__TRP_LAST_AUTO_CONTEXT = { ...autoContext, at: Date.now() };
+      userMessage = `${autoContext.text}\n\n---\n\n${userMessage}`;
+    }
+  } catch (err) {
+    log.warn({ err }, '[AUTO-CONTEXT] collection failed — continuing without it');
+  }
+
   currentAgent = started;
 
   // One abort listener for the whole agent loop. A per-round `once` listener
@@ -1541,31 +1569,34 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
                 localEmit('token', { tokenType: 'ToolCall', text: token.name, toolId: token.id, ...(token.args ? { args: token.args } : {}), ...(messageId ? { messageId } : {}) });
               }
               break;
-            case 'ToolResult':
-              if (toolCallNames.get(token.id ?? '') === 'todowrite') {
+            case 'ToolResult': {
+              // jsbos 4 drops the call id and names the payload `output`; resolve
+              // both shapes — the progress gate and the panel key off the tool name.
+              const { id: resultId, name: resultName, payload: raw } = resolveToolResult(token, (id) => toolCallNames.get(id));
+              if (resultName === 'todowrite') {
                 todowriteCalledThisRound = true;
                 progressStallCount = 0;
                 emitTodoUpdate();
               }
-              if (shouldEmitToolResult(token.id, token.name)) {
-                const raw = token.result ?? token.text;
+              if (shouldEmitToolResult(resultId, resultName)) {
                 const resultStr = typeof raw === 'object' && raw !== null ? JSON.stringify(raw) : String(raw ?? '');
                 const resultText = truncateToolResult(resultStr);
                 log.debug({
-                  toolName: toolCallNames.get(token.id ?? '') ?? token.name ?? 'unknown',
-                  toolId: token.id,
+                  toolName: resultName || 'unknown',
+                  toolId: resultId,
                   textSnippet: resultStr.slice(0, 300),
                   isBackground: resultStr.includes('"background":true'),
                 }, '[TOOL-STATUS] ToolResult token → webview');
                 localEmit('token', {
                   tokenType: 'ToolResult',
                   text: resultText,
-                  toolId: token.id,
+                  toolId: resultId,
                   status: 'completed',
                   ...(messageId ? { messageId } : {}),
                 });
               }
               break;
+            }
             case 'Usage':
               if (typeof token.promptTokens === 'number') lastPromptTokens = token.promptTokens;
               if (typeof token.completionTokens === 'number') lastCompletionTokens = token.completionTokens;

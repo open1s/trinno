@@ -5,6 +5,53 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **Automatic context injection.** Every chat turn now starts with a
+  machine-generated `<auto_context>` block, so the model knows where it is
+  without spending a tool round finding out: the active editor (path, language,
+  line count, cursor, dirty state, selected text), open files, the active
+  notebook, project instruction files (`AGENTS.md`, `CLAUDE.md`,
+  `.instructions.md`, `.agent.md`, `CONTEXT.md`,
+  `.github/copilot-instructions.md`), git branch + changed paths + last five
+  commits, and a two-level workspace listing that skips vendored directories.
+  - Split by what each side can see: `src/chat/auto_context.ts` snapshots the
+    VS Code host (editor/selection/tabs/notebook) and sends it as the `context`
+    field the panel already carried but the worker dropped;
+    `src/bos/infrastructure/context/auto_context.ts` adds the workspace data the
+    worker can read itself.
+  - Injected as a prefix on the **user turn**, not the system prompt: the worker
+    reuses one agent per session, so a system-prompt snapshot would describe the
+    first turn for the rest of the session. A smoke check asserts a reused
+    agent's second message carries the *new* snapshot.
+  - Budgeted (`[context] auto_inject_budget`, 6000 chars) with a per-section
+    share, so a large `AGENTS.md` cannot starve the git and layout sections; a
+    git probe slower than `auto_inject_git_timeout_ms` is skipped rather than
+    stalling the turn, and a failure to collect never fails the turn.
+  - `/context` (alias `/ctx`) prints the block that was actually sent —
+    sections, size, timestamp and exact text.
+  - `[context]` keys are documented in `USER_GUIDE.md` §2.5 and the shipped
+    config template; `auto_inject = false` disables both halves.
+
+### Changed
+- **Runtime is `@open1s/ezbos` 2.1.0**, which wraps jsbos 4.1.27 (up from
+  jsbos 3.0.2). No trinno code relied on an API that moved: the typed
+  `defineTool` contract, the error/cancel surface, `streamEvents`, session
+  export/restore and the resilience defaults are unchanged, and
+  `npm run test:tools` stays at 103 passing.
+  - `BrainOS.stop()` now closes the Zenoh bus, so a disposed BrainOS releases
+    its session instead of leaving the process pinned open.
+  - The builder/jsbos 4 extras (fallbacks, `withToolOutputCap`,
+    `withContextBudget`, plan/goal/job/bash/memory helpers, live tool and skill
+    overlays, `compactNow`) are available but unused; `docs/ezbos-2-migration.md`
+    records them so a future feature does not hand-roll what the engine now
+    provides.
+  - `src/` no longer imports `@open1s/jsbos` directly — `ConfigLoader` and
+    `initTracing` come from the ezbos re-exports, so the extension depends on
+    its declared dependency and survives the next jsbos major without a
+    hoisting accident.
+  - The postinstall import patch (`scripts/fix-ezbos-imports.mjs`) is now a
+    no-op guard: 2.1.0 fixed the extensionless `./errors` import upstream.
+
 ### Fixed
 - **A model call inside a tool can no longer hang the turn.** helper-agent
   streams (`streamAgent`) now carry a wall-clock ceiling (180 s by default,

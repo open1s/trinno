@@ -139,7 +139,7 @@
     "test": "node ./dist/test/runTest.js",
     "test:pipeline": "npx --yes mocha --ui bdd --timeout 30000 \"dist/test/suite/publication-trends-year-extraction.test.js\"",
     "test:background": "npx --yes mocha --ui bdd --timeout 30000 \"dist/test/suite/background-e2e.test.js\"",
-    "test:tools": "TRINNO_LOG_DIR=/tmp/trinno-logs npx --yes mocha --ui bdd --timeout 30000 --exit \"dist/test/suite/typed-tools.test.js\" \"dist/test/suite/worker-error-payload.test.js\" \"dist/test/suite/ariz.test.js\" \"dist/test/suite/tool-cancel.test.js\" \"dist/test/suite/background-e2e.test.js\" \"dist/test/suite/contradiction-matrix.test.js\" \"dist/test/suite/prompt-contract.test.js\" \"dist/test/suite/cancel-target.test.js\" \"dist/test/suite/chat-image.test.js\" \"dist/test/suite/streaming-lock.test.js\" \"dist/test/suite/triz-insight.test.js\"",
+    "test:tools": "TRINNO_LOG_DIR=/tmp/trinno-logs npx --yes mocha --ui bdd --timeout 30000 --exit \"dist/test/suite/typed-tools.test.js\" \"dist/test/suite/worker-error-payload.test.js\" \"dist/test/suite/ariz.test.js\" \"dist/test/suite/tool-cancel.test.js\" \"dist/test/suite/background-e2e.test.js\" \"dist/test/suite/contradiction-matrix.test.js\" \"dist/test/suite/prompt-contract.test.js\" \"dist/test/suite/cancel-target.test.js\" \"dist/test/suite/chat-image.test.js\" \"dist/test/suite/streaming-lock.test.js\" \"dist/test/suite/triz-insight.test.js\" \"dist/test/suite/tool-result-token.test.js\" \"dist/test/suite/compaction.test.js\" \"dist/test/suite/model-route.test.js\" \"dist/test/suite/search-reliability.test.js\" \"dist/test/suite/contradiction-dedup.test.js\" \"dist/test/suite/ai-degraded.test.js\" \"dist/test/suite/slash-search.test.js\" \"dist/test/suite/auto-context.test.js\"",
     "lint": "eslint src/chat/*.ts",
     "cold-start": "bash scripts/verify-cold-start.sh"
   },
@@ -160,7 +160,7 @@
     "vscode-languageclient": "^10.0.0"
   },
   "dependencies": {
-    "@open1s/ezbos": "^2.0.1",
+    "@open1s/ezbos": "^2.1.0",
     "@vscode/jupyter-extension": "^1.1.1",
     "global-agent": "^4.1.3",
     "i18next": "^26.3.1",
