@@ -56,12 +56,17 @@ export const AgentEvent = {
   TodoUpdate: 'todo-update',
   GoalProgress: 'goal-progress',
   SubagentStatus: 'subagent-status',
+  AutoContext: 'auto-context',
 } as const;
 
 let workerProcess: childProcess.ChildProcess | null = null;
 let workerReady = false;
 let currentCallbacks: { token: TokenCallback; done: DoneCallback; error?: (err: string) => void; approval: ApprovalCallback | undefined; messageId?: string } | null = null;
 let workerMessageHandler: ((chunk: Buffer) => void) | null = null;
+// Worker process that currently owns workerMessageHandler. Attaching the
+// persistent handler twice on the same process delivers every status event
+// twice, so the attach below is keyed on this.
+let persistentHandlerProc: childProcess.ChildProcess | null = null;
 let activeDataHandler: ((chunk: Buffer) => void) | null = null;
 
 // ---------------------------------------------------------------------------
@@ -200,7 +205,31 @@ export function killOrphanedWorkers(): void {
   spawnedWorkerPids.clear();
 }
 
+// One spawn in flight at a time. Boot fires several worker commands in the same
+// tick (agent init + MCP/LSP/todo status) and every one of them used to enter
+// the spawn path: each killed the worker the previous call had just started and
+// then attached its own stdout handler to whichever worker was current when its
+// readiness await resolved. One worker event then reached the panel once per
+// handler (four "Context injected" tips, four approval cards for one request).
+let ensureWorkerInFlight: Promise<void> | null = null;
+
 async function ensureWorker(): Promise<void> {
+  if (ensureWorkerInFlight) {
+    await ensureWorkerInFlight;
+    return;
+  }
+  const run = spawnOrReuseWorker();
+  ensureWorkerInFlight = run;
+  try {
+    await run;
+  } finally {
+    if (ensureWorkerInFlight === run) {
+      ensureWorkerInFlight = null;
+    }
+  }
+}
+
+async function spawnOrReuseWorker(): Promise<void> {
   if (workerProcess && workerReady) {
     // Process may have exited without us noticing (no exit listener on old process).
     // Check if it's still alive; if not, fall through to respawn.
@@ -228,6 +257,11 @@ async function ensureWorker(): Promise<void> {
   // message pipeline silently hangs (e.g. /compact after an unhandled error).
   proc.on('exit', (code, signal) => {
     log.warn({ code, signal }, 'bos worker exited');
+    if (persistentHandlerProc === proc) {
+      if (workerMessageHandler) proc.stdout?.removeListener('data', workerMessageHandler);
+      workerMessageHandler = null;
+      persistentHandlerProc = null;
+    }
     if (workerProcess === proc) {
       workerReady = false;
       failInFlightRequest(proc, 'AI worker exited unexpectedly');
@@ -270,10 +304,10 @@ async function ensureWorker(): Promise<void> {
     });
   });
 
-  // Reset workerMessageHandler on each spawn so respawned workers get the
-  // general message handler for mcp-status / lsp-status / todo-update events.
-  workerMessageHandler = null;
-  if (workerProcess) {
+  // Attach the general (persistent) handler exactly once per worker process so
+  // respawned workers get mcp-status / lsp-status / todo-update events without
+  // a second attachment duplicating every one of them.
+  if (workerProcess && persistentHandlerProc !== workerProcess) {
     let messageBuffer = '';
     workerMessageHandler = (chunk: Buffer) => {
       messageBuffer += chunk.toString();
@@ -303,6 +337,9 @@ async function ensureWorker(): Promise<void> {
             const subagents = msg.subagents || [];
             setImmediate(() => agentEvents.emit(AgentEvent.SubagentStatus, subagents));
           }
+          if (msg.type === 'auto-context') {
+            setImmediate(() => agentEvents.emit(AgentEvent.AutoContext, msg));
+          }
           if (msg.type === 'bg-exit') {
             setImmediate(() => agentEvents.emit('bg-exit', msg));
           }
@@ -320,6 +357,7 @@ async function ensureWorker(): Promise<void> {
         } catch { /* ignore non-JSON */ }
       }
     };
+    persistentHandlerProc = workerProcess;
     workerProcess.stdout?.on('data', workerMessageHandler);
   }
 }
@@ -607,6 +645,7 @@ export function disposeAgent(): void {
   currentCallbacks = null;
   activeDataHandler = null;
   workerMessageHandler = null;
+  persistentHandlerProc = null;
   if (releaseInFlight) releaseDispatch(releaseInFlight);
 }
 

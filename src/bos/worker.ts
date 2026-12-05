@@ -1447,18 +1447,30 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
     }
   }
 
-  // Automatic context injection: one <auto_context> snapshot per turn (editor /
-  // notebook snapshot from the extension host, project instruction files, git
-  // state, workspace layout). Rebuilt every turn rather than baked into the
-  // system prompt — the agent is reused across messages in a session, so a
-  // prompt-level snapshot would keep describing the first turn for the whole
-  // session. Collection never fails the turn.
+  // Automatic context injection: one <auto_context> snapshot per turn (current
+  // time, persona/model/session runtime facts, editor / notebook snapshot from
+  // the extension host, project instruction files, git state, workspace layout).
+  // Rebuilt every turn rather than baked into the system prompt — the agent is
+  // reused across messages in a session, so a prompt-level snapshot would keep
+  // describing the first turn for the whole session. Collection never fails the
+  // turn.
   try {
     const autoContextConfig = readAutoContextConfig();
     (globalThis as any).__TRP_AUTO_CONTEXT_CONFIG = { enabled: autoContextConfig.enabled };
     const autoContext = collectAutoContext({
       workspaceRoot: wsRoot,
       extensionContext: typeof context === 'string' ? context : null,
+      runtime: {
+        personaName: persona?.name ?? null,
+        personaPrompt: persona?.prompt ?? null,
+        model: model ?? null,
+        baseUrl: baseUrl ?? null,
+        apiMode: apiMode ?? null,
+        reasoningEffort: reasoningEffort ?? null,
+        sessionId: sessionId ?? null,
+        sandboxEnabled: sandboxEnabled !== false,
+        mcpServers: (effectiveMcp ?? []).map(s => s.name),
+      },
       config: autoContextConfig,
     });
     if (autoContext.text) {
@@ -1466,6 +1478,17 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
       // Kept for `/context`, so the user can audit exactly what the model saw.
       (globalThis as any).__TRP_LAST_AUTO_CONTEXT = { ...autoContext, at: Date.now() };
       userMessage = `${autoContext.text}\n\n---\n\n${userMessage}`;
+      // Tell the panel what went in, so the chat can show a tip instead of
+      // leaving the user to guess why the model suddenly knows today's date.
+      localEmit('auto-context', {
+        ...(messageId ? { messageId } : {}),
+        sections: autoContext.sections,
+        chars: autoContext.chars,
+        // Capped: this copy exists for the tip's expand view, not for the model.
+        text: autoContext.text.length > 12_000
+          ? `${autoContext.text.slice(0, 12_000)}\n… (truncated for display)`
+          : autoContext.text,
+      });
     }
   } catch (err) {
     log.warn({ err }, '[AUTO-CONTEXT] collection failed — continuing without it');

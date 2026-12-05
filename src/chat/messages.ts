@@ -48,6 +48,7 @@ export type ExtToWebViewMessage =
   | { type: 'session-title-updated'; sessionId: string; title: string }
   | { type: 'rate-limited'; messageId: string; retryAfter: number; userText?: string }
   | { type: 'rate-limited-tick'; messageId: string; remaining: number }
+  | { type: 'auto-context'; messageId?: string; sections: string[]; chars: number; text?: string }
   | { type: 'insert-to-input'; attachment: { mode: 'inline' | 'reference'; filePath: string; lineRange: string | null; startLine?: number; endLine?: number; language: string; content: string } }
   | { type: 'agents-loaded'; agents: { name: string; description: string }[] }
   | { type: 'models-loaded'; models: { name: string; description?: string }[] }

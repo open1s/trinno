@@ -325,6 +325,17 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           chatView.webview.postMessage({ type: 'subagent-status', subagents } as any);
         }
       });
+      agentEvents.on(AgentEvent.AutoContext, (msg: { messageId?: string; sections: string[]; chars: number; text?: string }) => {
+        if (chatView) {
+          chatView.webview.postMessage({
+            type: 'auto-context',
+            messageId: msg.messageId,
+            sections: msg.sections || [],
+            chars: msg.chars || 0,
+            text: msg.text,
+          } as any);
+        }
+      });
     }
 
     visibilityDisposable?.dispose();

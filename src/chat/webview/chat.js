@@ -1949,6 +1949,10 @@ function renderTodoBadges() {
         updateLspStatus(msg);
         break;
 
+      case 'auto-context':
+        renderAutoContextTip(msg);
+        break;
+
       case 'todo-update':
         todoData = msg.todos || [];
         updateTodoList(todoData);
@@ -2041,6 +2045,79 @@ function renderTodoBadges() {
         handleBgExit(msg);
         break;
     }
+  }
+
+  /**
+   * Tip for the block the worker prepended to this turn's message.
+   *
+   * One collapsed line, attached to the assistant message as it starts; opening
+   * it lists the sections and shows the exact text the model received, so the
+   * user never has to take the injection on trust. `/context` prints the same
+   * block as text later in the session.
+   */
+  function renderAutoContextTip(msg) {
+    const sections = Array.isArray(msg.sections) ? msg.sections.filter(s => !!s) : [];
+    if (sections.length === 0) return;
+
+    // One tip per turn: the worker announces the block once, but a repeated
+    // announcement for the same message must not stack another card.
+    if (msg.messageId) {
+      const already = Array.from(messagesContainer.querySelectorAll('.auto-context-tip'))
+        .some(el => el.dataset.turn === msg.messageId);
+      if (already) return;
+    }
+
+    const tip = document.createElement('details');
+    tip.className = 'auto-context-tip';
+    if (msg.messageId) tip.dataset.turn = msg.messageId;
+    tip.title = 'Added to your message automatically this turn. Open to see the exact block, or run /context later.';
+
+    const summary = document.createElement('summary');
+    summary.className = 'ac-tip-summary';
+    const count = sections.length;
+    const chars = typeof msg.chars === 'number' ? msg.chars : 0;
+    summary.innerHTML = `
+      <span class="ac-tip-icon">\u273B</span>
+      <span class="ac-tip-label">Context injected</span>
+      <span class="ac-tip-meta">${count} section${count === 1 ? '' : 's'} \u00b7 ${chars.toLocaleString()} chars</span>
+      <span class="ac-tip-toggle">show</span>`;
+    tip.appendChild(summary);
+
+    const body = document.createElement('div');
+    body.className = 'ac-tip-body';
+
+    const chips = document.createElement('div');
+    chips.className = 'ac-tip-chips';
+    chips.innerHTML = sections.map(s => `<span class="ac-chip">${escapeHtml(s)}</span>`).join('');
+    body.appendChild(chips);
+
+    const hint = document.createElement('div');
+    hint.className = 'ac-tip-hint';
+    hint.textContent = 'Machine-generated, rebuilt every turn. Run /context to print the last block.';
+    body.appendChild(hint);
+
+    if (msg.text) {
+      const pre = document.createElement('pre');
+      pre.className = 'ac-tip-text';
+      pre.textContent = msg.text;
+      body.appendChild(pre);
+    }
+
+    tip.appendChild(body);
+    tip.addEventListener('toggle', () => {
+      const toggle = tip.querySelector('.ac-tip-toggle');
+      if (toggle) toggle.textContent = tip.open ? 'hide' : 'show';
+      if (tip.open) scrollToBottom();
+    });
+
+    // streaming-start has already created the assistant bubble, so the tip sits
+    // above it. Otherwise (e.g. a slash turn) fall back to the message list.
+    if (currentMessageEl && currentMessageEl.parentNode === messagesContainer) {
+      currentMessageEl.insertBefore(tip, currentMessageEl.firstChild);
+    } else {
+      messagesContainer.appendChild(tip);
+    }
+    scrollToBottom();
   }
 
   function showPaperProgress(source, status, text) {

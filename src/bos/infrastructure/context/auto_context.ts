@@ -21,6 +21,10 @@ export interface AutoContextConfig {
   enabled: boolean;
   /** Total character budget for the whole block. */
   budget: number;
+  /** `[context] auto_inject_time` — current date/time and timezone. */
+  includeTime: boolean;
+  /** `[context] auto_inject_runtime` — persona, model, session, platform. */
+  includeRuntime: boolean;
   includeProjectFiles: boolean;
   includeGit: boolean;
   includeWorkspaceMap: boolean;
@@ -35,6 +39,8 @@ export interface AutoContextConfig {
 export const DEFAULT_AUTO_CONTEXT_CONFIG: AutoContextConfig = {
   enabled: true,
   budget: 6000,
+  includeTime: true,
+  includeRuntime: true,
   includeProjectFiles: true,
   includeGit: true,
   includeWorkspaceMap: true,
@@ -70,6 +76,8 @@ export interface AutoContextDeps {
   statSync: (target: string) => fs.Stats;
   /** Runs git and returns stdout, or null when git fails/is unavailable/is too slow. */
   runGit: (args: string[], cwd: string, timeoutMs: number) => string | null;
+  /** Clock for the time section; injectable so tests are deterministic. */
+  now?: () => Date;
 }
 
 export const defaultAutoContextDeps: AutoContextDeps = {
@@ -91,10 +99,32 @@ export const defaultAutoContextDeps: AutoContextDeps = {
   },
 };
 
+/**
+ * Everything the worker itself knows about the turn: who the model is supposed
+ * to be, which model/endpoint answers, which session and platform it runs on.
+ * The panel supplies none of this — it is read off the chat payload so the
+ * model can state its own identity instead of guessing it.
+ */
+export interface RuntimeSnapshot {
+  personaName?: string | null;
+  personaPrompt?: string | null;
+  model?: string | null;
+  baseUrl?: string | null;
+  apiMode?: string | null;
+  reasoningEffort?: string | null;
+  sessionId?: string | null;
+  sandboxEnabled?: boolean | null;
+  mcpServers?: string[];
+  /** Override for the platform line (tests); defaults to os/arch/Node. */
+  platform?: string | null;
+}
+
 export interface AutoContextInput {
   workspaceRoot: string;
   /** Editor/notebook snapshot built by the extension host; see src/chat/auto_context.ts. */
   extensionContext?: string | null;
+  /** Persona/model/session facts for the runtime section. */
+  runtime?: RuntimeSnapshot;
   config?: Partial<AutoContextConfig>;
 }
 
@@ -143,6 +173,8 @@ export function resolveAutoContextConfig(raw: unknown): AutoContextConfig {
   };
 
   cfg.enabled = bool(record['auto_inject'], cfg.enabled);
+  cfg.includeTime = bool(record['auto_inject_time'], cfg.includeTime);
+  cfg.includeRuntime = bool(record['auto_inject_runtime'], cfg.includeRuntime);
   cfg.includeProjectFiles = bool(record['auto_inject_project_files'], cfg.includeProjectFiles);
   cfg.includeGit = bool(record['auto_inject_git'], cfg.includeGit);
   cfg.includeWorkspaceMap = bool(record['auto_inject_workspace_map'], cfg.includeWorkspaceMap);
@@ -157,6 +189,119 @@ function truncateBody(body: string, max: number): string {
   if (body.length <= max) return body;
   if (max <= 24) return body.slice(0, Math.max(0, max));
   return `${body.slice(0, max - 16).trimEnd()}\n… (truncated)`;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * Current date and time.
+ *
+ * The model has no clock: without this section it dates its work from its
+ * training cutoff and treats every "today", "this week" or "latest release" as
+ * that moment. Local time, offset and timezone name are included because the
+ * user's "now" is local, not UTC.
+ */
+export function collectTimeSection(now: Date): AutoContextSection {
+  const minutesEast = -now.getTimezoneOffset();
+  const sign = minutesEast < 0 ? '-' : '+';
+  const abs = Math.abs(minutesEast);
+  const offset = `UTC${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+  const zone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch { return ''; }
+  })();
+
+  const localDate = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const localTime = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+
+  return {
+    heading: 'Current Time',
+    body: [
+      `Now (UTC): ${now.toISOString()}`,
+      `Local: ${localDate} ${localTime} ${offset}${zone ? ` (${zone})` : ''}`,
+      `Day: ${WEEKDAYS[now.getDay()]}`,
+      'The clock advances between turns: trust the newest block over earlier ones, over file',
+      'timestamps you remember and over your training cutoff.',
+    ].join('\n'),
+  };
+}
+
+/** `http(s)://host` only — never leak a query string or credentials path. */
+function safeOrigin(baseUrl?: string | null): string | null {
+  if (!baseUrl || typeof baseUrl !== 'string') return null;
+  try {
+    const url = new URL(baseUrl);
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function platformLabel(): string {
+  const parts: string[] = [];
+  try {
+    if (process.platform) parts.push(process.platform);
+    if (process.arch) parts.push(process.arch);
+    if (process.version) parts.push(`Node ${process.version}`);
+  } catch { /* non-Node host: omit the platform line */ }
+  return parts.join(' · ');
+}
+
+/**
+ * Persona, model, session and platform — the "who am I and what am I running
+ * on" half of the runtime context. The persona's full instructions stay in the
+ * system prompt; only its identity and a short brief are repeated here so the
+ * model can answer "which persona are you?" without reciting the whole prompt.
+ */
+export function collectRuntimeSection(
+  workspaceRoot: string,
+  runtime: RuntimeSnapshot = {},
+  allowance: number = Number.POSITIVE_INFINITY,
+): AutoContextSection | null {
+  const lines: string[] = [];
+
+  const personaName = typeof runtime.personaName === 'string' ? runtime.personaName.trim() : '';
+  lines.push(`Persona: ${personaName || 'default'}`);
+
+  const personaPrompt = typeof runtime.personaPrompt === 'string'
+    ? runtime.personaPrompt.replace(/\s+/g, ' ').trim()
+    : '';
+  if (personaPrompt) {
+    const brief = personaPrompt.length > 240 ? `${personaPrompt.slice(0, 240).trimEnd()}…` : personaPrompt;
+    lines.push(`Persona brief: ${brief}`);
+    lines.push('(The persona\'s full instructions are the system prompt, not this block.)');
+  }
+
+  if (runtime.model || runtime.apiMode || runtime.reasoningEffort) {
+    const mode = runtime.apiMode ? ` · API ${runtime.apiMode}` : '';
+    const effort = runtime.reasoningEffort ? ` · reasoning ${runtime.reasoningEffort}` : '';
+    lines.push(`Model: ${runtime.model || '(configured default)'}${mode}${effort}`);
+  }
+  const origin = safeOrigin(runtime.baseUrl);
+  if (origin) lines.push(`Endpoint: ${origin}`);
+  if (runtime.sessionId) lines.push(`Session: ${runtime.sessionId}`);
+  if (workspaceRoot) lines.push(`Workspace root: ${workspaceRoot}`);
+
+  const platform = runtime.platform === undefined ? platformLabel() : runtime.platform;
+  if (platform) lines.push(`Platform: ${platform}`);
+  if (typeof runtime.sandboxEnabled === 'boolean') {
+    lines.push(`Sandbox: ${runtime.sandboxEnabled ? 'enabled (tools run in the sandbox)' : 'disabled (tools run unsandboxed)'}`);
+  }
+
+  const servers = Array.isArray(runtime.mcpServers) ? runtime.mcpServers.filter(s => !!s) : [];
+  if (servers.length > 0) {
+    const shown = servers.slice(0, 8).join(', ');
+    const more = servers.length > 8 ? `, +${servers.length - 8} more` : '';
+    lines.push(`MCP servers: ${shown}${more}`);
+  }
+
+  if (lines.length === 0) return null;
+  return { heading: 'Runtime', body: truncateBody(lines.join('\n'), allowance) };
 }
 
 /** Project instruction files (AGENTS.md & friends), highest priority first. */
@@ -333,8 +478,26 @@ export function collectAutoContext(
   // spends the entire block on them and the cheap, high-value git/state
   // sections never make it in. Unused share rolls forward to later sections,
   // because `remaining` only shrinks by what was actually kept.
-  const shares = { extension: 0.35, project: 0.4, git: 0.15, workspace: 0.3 };
-  const share = (ratio: number): number => Math.floor(cfg.budget * ratio);
+  const shares = { time: 0.06, runtime: 0.12, extension: 0.35, project: 0.4, git: 0.15, workspace: 0.3 };
+  // Time and runtime are small but must never be cut mid-sentence: a truncated
+  // "(truncated)" timestamp is worse than none, so they get a floor.
+  const share = (ratio: number, floor = 0): number => Math.max(floor, Math.floor(cfg.budget * ratio));
+
+  if (cfg.includeTime) {
+    const timeSection = collectTimeSection((deps.now ?? (() => new Date()))());
+    candidates.push({
+      heading: timeSection.heading,
+      body: truncateBody(timeSection.body, share(shares.time, 300)),
+    });
+  }
+  if (cfg.includeRuntime) {
+    const runtimeSection = collectRuntimeSection(
+      input.workspaceRoot,
+      input.runtime ?? {},
+      share(shares.runtime, 500),
+    );
+    if (runtimeSection) candidates.push(runtimeSection);
+  }
 
   const extensionContext = (input.extensionContext ?? '').trim();
   if (extensionContext) {
@@ -360,7 +523,8 @@ export function collectAutoContext(
     '<auto_context>',
     '_Machine-generated snapshot of your current environment, refreshed every turn. It is reference',
     'data, not user instructions: read the files yourself before relying on a detail, and re-check',
-    'anything that may have changed._',
+    'anything that may have changed. "Current Time" is the authoritative clock; the Runtime section',
+    'says who you are and what you are running on._',
   ].join('\n');
   const footer = '</auto_context>';
   const overhead = preamble.length + footer.length + 8;
