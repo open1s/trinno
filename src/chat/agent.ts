@@ -139,6 +139,32 @@ let approvalUiCallback: ApprovalCallback | null = null;
 export function setApprovalUiCallback(cb: ApprovalCallback): void {
   approvalUiCallback = cb;
 }
+
+// Surfaced only while the side panel has not registered an approval handler —
+// i.e. when the turn was started from the VS Code agent window, where there is
+// no webview to render an approval card. Consulted after approvalUiCallback, so
+// an open panel never gets a duplicate modal.
+let fallbackApprovalUiCallback: ApprovalCallback | null = null;
+
+export function setFallbackApprovalUiCallback(cb: ApprovalCallback | null): void {
+  fallbackApprovalUiCallback = cb;
+}
+
+// The panel's webview handler is registered once the view is first resolved and
+// stays registered after the user switches away from the Trinno tab. A probe
+// lets the dispatcher prefer the fallback while the panel is not on screen, so
+// an agent-window turn never waits on an approval card nobody can see.
+let approvalUiVisible: (() => boolean) | null = null;
+
+export function setApprovalUiVisibilityProbe(probe: () => boolean): void {
+  approvalUiVisible = probe;
+}
+
+function activeApprovalCallback(): ApprovalCallback | null {
+  const panelVisible = approvalUiCallback !== null && (approvalUiVisible?.() ?? true);
+  if (panelVisible) return approvalUiCallback;
+  return fallbackApprovalUiCallback ?? approvalUiCallback;
+}
 const insertStack: InsertedCell[] = [];
 
 const SENSITIVE_ENV_PATTERNS = [
@@ -347,7 +373,7 @@ async function spawnOrReuseWorker(): Promise<void> {
             setImmediate(() => agentEvents.emit('bg-start', msg));
           }
           if (msg.type === 'tool-approval-needed') {
-            const cb = approvalUiCallback;
+            const cb = activeApprovalCallback();
             if (cb) {
               setImmediate(() => cb(msg.id, msg.toolName, msg.args, msg.metadata, msg.bashIntent));
             } else {

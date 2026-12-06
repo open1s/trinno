@@ -3,6 +3,36 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.3.0] - 2026-12-06
+
+### Added
+- **Trinno as a first-class VS Code agent.** The manifest now declares a
+  `chatSessions` contribution (`type: "trinno"`) alongside the `chatParticipants`
+  entry, and `registerAgentParticipant` attaches the implementation with
+  `vscode.chat.createChatParticipant("trinno", handler)`. VS Code's main thread
+  accepts that id because it backs a declared chat session type, so Trinno shows
+  up in the Agents window and the agent picker next to Copilot, Claude and Codex
+  — no proposed API, and the sidebar panel keeps working unchanged.
+  - One worker, two surfaces: agent turns go through the same
+    `sendMessage` / `sendSlashRequest` transport as the panel, so tools, skills,
+    the TRIZ engines, safety rules and `/` commands behave identically.
+  - `src/chat/agent_stream.ts` maps worker tokens to chat parts: text to
+    markdown, reasoning buffered into one collapsible block, tool calls and
+    results to progress lines (flattened, truncated to 140 chars), usage to a
+    single footer emitted once.
+  - A chat thread keeps one worker session: the id is an FNV-1a hash of the
+    thread's first user prompt (`conversationSessionId`), stable across turns
+    and distinct between threads.
+  - Cancelling the chat (stop button / `Esc`) sends a targeted
+    `cancelGeneration`.
+  - **Tool approvals no longer stall** when the sidebar webview is closed or
+    not visible: `setFallbackApprovalUiCallback` answers with a modal
+    (Approve / Reject) and `setApprovalUiVisibilityProbe` makes the dispatcher
+    prefer it over the panel's hidden approval card.
+  - 13 unit tests (`dist/test/suite/agent-stream.test.js`, no VS Code needed).
+
 ## [2.2.0] - 2026-12-05
 
 ### Added

@@ -85,6 +85,30 @@
 
 这就是完整闭环：**发现 → 分析 → 评估 → 引证 → 起草。**
 
+## 作为 VS Code 智能体使用 Trinno
+
+Trinno 不只是一个侧边栏面板。扩展声明了 `trinno` 聊天会话类型，因此 VS Code 会在
+**Agents 窗口**与智能体选择器中把 **Trinno Research Assist** 列在 Copilot、Claude、
+Codex 旁边 —— 同一个 worker、同一套工具、技能、斜杠命令与安全规则。
+
+| 入口 | 怎么打开 | 适合场景 |
+|---|---|---|
+| 侧边栏面板 | 活动栏图标，`Cmd/Ctrl+Shift+C` | 完整 webview：SVG 图表、审批卡片、`@文件` 引用、会话管理 |
+| Agents 窗口 / 聊天 | 聊天中输入 `@trinno <问题>`，或在 Agents 窗口选择 Trinno | 可与编辑器并排的多会话智能体工作；输入框可用 `/` 命令 |
+
+- **一线程一上下文。** 一个聊天线程对应一个 worker 会话（会话 id 由该线程首条消息派生），
+  后续追问延续同一段对话，不同线程互不干扰。
+- **工具与斜杠命令一致。** `/search`、`/ariz`、`/patent`、`/download`、`/goal`、`/auto`
+  …… 行为与面板完全一致；智能体直接改你工作区里的文件，而不是把代码贴回聊天里。
+- **审批不会丢。** 侧边栏不在屏幕上时，需要授权的工具会弹出 Approve / Reject 模态框。
+- **推理收拢、不刷屏。** 思考过程折叠成回答上方的一块；工具调用与结果以进度行呈现；
+  token 用量在结尾统一给一行。
+- **随时可停。** 聊天自带的停止按钮或 `Esc` 会中断当前回合。
+- **模型**取自 `~/.bos/conf/config.toml` 的 `[global_model]`；状态栏的模型切换是面板的功能。
+
+面板仍是更丰富的入口（渲染 S 曲线 SVG、内联审批卡片、会话列表）；当你已经在聊天面板里时，
+智能体窗口是更顺手的那一个。
+
 ## 八阶段工作流
 
 ```
@@ -356,7 +380,7 @@ npm run compile             # 构建到 dist/
 npm run watch               # 增量构建（tsc -watch）
 npm run lint                # eslint src/chat/*.ts
 npm run test:pipeline       # 快速管线测试（无 VS Code、无 LLM）
-npm run test:tools          # 工具契约 + ARIZ + 取消/后台 + 提示词漂移 + 自动上下文测试（190 项，无 VS Code）
+npm run test:tools          # 工具契约 + ARIZ + 取消/后台 + 提示词漂移 + 自动上下文 + 智能体流测试（203 项，无 VS Code）
 npm run test:agent-notify   # 子智能体通知管线单元测试
 npm run test:undo           # 撤销端到端验证（启动 worker + 真实 jj 仓库）
 npm run test:token          # 每条消息 token 成本线性度（真实 API 调用）
@@ -370,8 +394,10 @@ npm run cold-start          # 冷启动探针，验证 worker 可启动
 
 ```
 src/
-  extension.ts       # 入口
+  extension.ts       # 入口：面板 + VS Code 智能体注册
   chat/              # 侧边栏面板、webview、agent 进程、会话存储
+    participant.ts   # VS Code 聊天智能体（Agents 窗口 / @trinno）
+    agent_stream.ts  # worker token → 聊天片段的映射（纯函数，已测试）
   papers/            # 论文下载器（12 源并发竞速）
   bos/               # BOS 框架：斜杠命令、TRIZ 领域、AI 基础设施
     worker.ts         # agent 进程（JSON-over-stdio）

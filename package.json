@@ -2,7 +2,7 @@
   "name": "trinno-research",
   "displayName": "Trinno Research Assist",
   "description": "Research assistant with AI-powered capabilities for academic research, patent analysis, and innovation support.",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "publisher": "Open1s",
   "license": "MIT",
   "repository": {
@@ -36,6 +36,95 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "chatSessions": [
+      {
+        "type": "trinno",
+        "name": "trinno",
+        "displayName": "Trinno Research Assist",
+        "description": "Research assistant for literature search, TRIZ/ARIZ problem solving, patent drafting and innovation analysis.",
+        "icon": "$(beaker)",
+        "order": 20,
+        "welcomeTitle": "Trinno Research Assist",
+        "welcomeMessage": "Ask a research question, or start with a slash command. Trinno searches literature, applies TRIZ/ARIZ, drafts patents and reads your workspace.",
+        "welcomeTips": "Try `/search transformer efficiency 2024`, `/ariz reduce heat loss in a battery pack`, or `/get attention is all you need`.",
+        "inputPlaceholder": "Ask Trinno about your research, patents or innovation problem…"
+      }
+    ],
+    "chatParticipants": [
+      {
+        "id": "trinno",
+        "name": "trinno",
+        "fullName": "Trinno Research Assist",
+        "description": "Research assistant for literature, TRIZ/ARIZ, patents and innovation analysis",
+        "isSticky": true,
+        "commands": [
+          {
+            "name": "search",
+            "description": "Search patents, papers, and technical solutions"
+          },
+          {
+            "name": "get",
+            "description": "Search OpenAlex and auto-download the top match"
+          },
+          {
+            "name": "download",
+            "description": "Download a paper PDF by DOI / arXiv ID / PMID / URL"
+          },
+          {
+            "name": "papers",
+            "description": "List downloaded papers in the output directory"
+          },
+          {
+            "name": "ariz",
+            "description": "Run the ARIZ-85C inventive problem-solving algorithm"
+          },
+          {
+            "name": "contradiction",
+            "description": "Analyze technical contradictions using the TRIZ matrix"
+          },
+          {
+            "name": "principles",
+            "description": "List or search the 40 TRIZ inventive principles"
+          },
+          {
+            "name": "su-field",
+            "description": "Substance-Field model analysis"
+          },
+          {
+            "name": "s-curve",
+            "description": "Technology maturity S-curve analysis with TRL"
+          },
+          {
+            "name": "ideality",
+            "description": "Evaluate system ideality (benefits/costs/harms)"
+          },
+          {
+            "name": "patent",
+            "description": "Incrementally draft a patent document, section by section"
+          },
+          {
+            "name": "init",
+            "description": "Initialize a Trinno research workspace (8 phase folders)"
+          },
+          {
+            "name": "goal",
+            "description": "Set, view or update a persistent research goal"
+          },
+          {
+            "name": "auto",
+            "description": "Run an AutoResearch iteration loop: propose, act, evaluate"
+          },
+          {
+            "name": "compact",
+            "description": "Compact the session: summarize old messages, reduce context"
+          },
+          {
+            "name": "help",
+            "description": "Show all available commands"
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "trinno-chat.open",
@@ -139,7 +228,7 @@
     "test": "node ./dist/test/runTest.js",
     "test:pipeline": "npx --yes mocha --ui bdd --timeout 30000 \"dist/test/suite/publication-trends-year-extraction.test.js\"",
     "test:background": "npx --yes mocha --ui bdd --timeout 30000 \"dist/test/suite/background-e2e.test.js\"",
-    "test:tools": "TRINNO_LOG_DIR=/tmp/trinno-logs npx --yes mocha --ui bdd --timeout 30000 --exit \"dist/test/suite/typed-tools.test.js\" \"dist/test/suite/worker-error-payload.test.js\" \"dist/test/suite/ariz.test.js\" \"dist/test/suite/tool-cancel.test.js\" \"dist/test/suite/background-e2e.test.js\" \"dist/test/suite/contradiction-matrix.test.js\" \"dist/test/suite/prompt-contract.test.js\" \"dist/test/suite/cancel-target.test.js\" \"dist/test/suite/chat-image.test.js\" \"dist/test/suite/streaming-lock.test.js\" \"dist/test/suite/triz-insight.test.js\" \"dist/test/suite/tool-result-token.test.js\" \"dist/test/suite/compaction.test.js\" \"dist/test/suite/model-route.test.js\" \"dist/test/suite/search-reliability.test.js\" \"dist/test/suite/contradiction-dedup.test.js\" \"dist/test/suite/ai-degraded.test.js\" \"dist/test/suite/slash-search.test.js\" \"dist/test/suite/auto-context.test.js\" \"dist/test/suite/worker-single-spawn.test.js\"",
+    "test:tools": "TRINNO_LOG_DIR=/tmp/trinno-logs npx --yes mocha --ui bdd --timeout 30000 --exit \"dist/test/suite/typed-tools.test.js\" \"dist/test/suite/worker-error-payload.test.js\" \"dist/test/suite/ariz.test.js\" \"dist/test/suite/tool-cancel.test.js\" \"dist/test/suite/background-e2e.test.js\" \"dist/test/suite/contradiction-matrix.test.js\" \"dist/test/suite/prompt-contract.test.js\" \"dist/test/suite/cancel-target.test.js\" \"dist/test/suite/chat-image.test.js\" \"dist/test/suite/streaming-lock.test.js\" \"dist/test/suite/triz-insight.test.js\" \"dist/test/suite/tool-result-token.test.js\" \"dist/test/suite/compaction.test.js\" \"dist/test/suite/model-route.test.js\" \"dist/test/suite/search-reliability.test.js\" \"dist/test/suite/contradiction-dedup.test.js\" \"dist/test/suite/ai-degraded.test.js\" \"dist/test/suite/slash-search.test.js\" \"dist/test/suite/auto-context.test.js\" \"dist/test/suite/worker-single-spawn.test.js\" \"dist/test/suite/agent-stream.test.js\"",
     "lint": "eslint src/chat/*.ts",
     "cold-start": "bash scripts/verify-cold-start.sh"
   },

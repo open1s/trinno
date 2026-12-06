@@ -11,6 +11,7 @@ const webviewLog = log.child({ module: 'webview' }, { level: 'debug' });
 import type { CompactMessage } from './agent';
 import { agentEvents, AgentEvent, sendMessage, cancelGeneration, undoLastAiInsert, initializeAgent, getWelcomeContext, sendToolApproval, sendCompactRequest, sendSlashRequest, requestMcpStatus, requestLspStatus, requestTodoStatus, sendSetWorkspaceRoot, sendClearSession, sendCompactResult, sendRecoverSession, setLastWorkspaceRoot, cancelTool, setApprovalUiCallback, type ApprovalCallback } from './agent';
 import type { ExtToWebViewMessage, WebViewToExtMessage, ChatMessage, FileEntry, QueuedMessage, QueueItemStatus } from './messages';
+import { setApprovalUiVisibilityProbe } from './agent';
 import { createUserMessage, createAssistantMessage } from './messages';
 import { parseWriteIntent, slugifyPatentTitle } from './write_paper';
 import { extractNotebookContext, insertCellAt, extractEditorSelection, extractNotebookCellSelection, extractWholeFile, extractWholeNotebook } from './context';
@@ -269,6 +270,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     // Dedup by id: multiple stdout listeners / stale paths may re-deliver the
     // same request; only the first one is forwarded.
     const forwardedApprovalIds = new Set<string>();
+    // Let the dispatcher route approvals to the modal fallback while this view
+    // is off screen (see setApprovalUiVisibilityProbe in agent.ts).
+    setApprovalUiVisibilityProbe(() => chatView?.visible === true);
     setApprovalUiCallback((id, toolName, args, metadata, bashIntent): void => {
       if (!id || forwardedApprovalIds.has(id)) {
         return;

@@ -85,6 +85,37 @@ you: patent a bipolar plate with gradient pore channels
 
 That is the whole loop: **discover → analyse → assess → reference → draft.**
 
+## Trinno as a VS Code Agent
+
+Trinno is not only a sidebar panel. The extension declares a `trinno` chat
+session, so VS Code lists **Trinno Research Assist** in the **Agents window**
+and in the agent picker next to Copilot, Claude and Codex — same worker, same
+tools, same skills, same slash commands, same safety rules.
+
+| Surface | How to start | Best for |
+|---|---|---|
+| Sidebar panel | Activity bar icon, `Cmd/Ctrl+Shift+C` | Full webview: SVG charts, approval cards, `@file` references, session management |
+| Agents window / chat | `@trinno <question>` in chat, or open the Agents window and pick Trinno | Tabbed multi-session agent work beside your editor; `/` commands appear in the input |
+
+- **One thread, one context.** A chat thread keeps a single worker session (the
+  id is derived from the thread's first message), so follow-up turns continue the
+  same conversation and separate threads stay independent.
+- **Same tools and slash commands.** `/search`, `/ariz`, `/patent`, `/download`,
+  `/goal`, `/auto` … all behave as they do in the panel; the agent edits files in
+  your workspace rather than pasting code into chat.
+- **Approvals still arrive.** A tool that needs permission shows a modal
+  Approve / Reject dialog when the sidebar is not on screen.
+- **Think out loud, quietly.** Reasoning is collapsed into one block above the
+  answer; tool calls and results appear as progress lines; token usage is one
+  footer at the end.
+- **Stop works.** The chat's stop button or `Esc` cancels the running turn.
+- **Model** comes from `[global_model]` in `~/.bos/conf/config.toml` — the
+  status-bar model switcher is a panel feature.
+
+The panel remains the richer surface (rendered S-curve SVGs, inline approval
+cards, session list); the agent window is the convenient one when you are
+already in the chat pane.
+
 ## The 8-Phase Workflow
 
 ```
@@ -356,7 +387,7 @@ npm run compile             # build to dist/
 npm run watch               # incremental build (tsc -watch)
 npm run lint                # eslint src/chat/*.ts
 npm run test:pipeline       # fast pipeline tests (no VS Code, no LLM)
-npm run test:tools          # tool contract + ARIZ + cancel/background + prompt drift + auto-context tests (190, no VS Code)
+npm run test:tools          # tool contract + ARIZ + cancel/background + prompt drift + auto-context + agent stream tests (203, no VS Code)
 npm run test:agent-notify   # unit tests for subagent notification pipeline
 npm run test:undo           # E2E undo verification (spawns worker + real jj repo)
 npm run test:token          # per-message token cost linearity (real API call)
@@ -370,8 +401,10 @@ npm run cold-start          # run cold-start probe to verify the worker can boot
 
 ```
 src/
-  extension.ts       # entry point
+  extension.ts       # entry point: panel + VS Code agent registration
   chat/              # sidebar panel, webview, agent process, session storage
+    participant.ts   # VS Code chat agent (Agents window / @trinno)
+    agent_stream.ts  # worker token → chat part mapping (pure, tested)
   papers/            # paper downloader (12 sources raced concurrently)
   bos/               # BOS framework: slash commands, TRIZ domain, AI infra
     worker.ts         # agent process (JSON-over-stdio)
