@@ -1,8 +1,8 @@
 # Trinno Research Assist
 
 <p align="center">
-  <strong>AI copilot for patent · paper · academic research.</strong><br>
-  TRIZ enabled workflow · AutoResearch loop · patent drafting · paper drafting
+  <strong>From idea to patent draft — without leaving your editor.</strong><br>
+  An AI research copilot for patents, papers and innovation, powered by TRIZ.
 </p>
 
 <p align="center">
@@ -12,13 +12,80 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
 </p>
 
+<p align="center">
+  English · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
 ---
 
-## Why Trinno?
+Most AI assistants stop at "here are some search results." Trinno carries the work through: it searches **real** prior art, analyses the problem with structured innovation methods (TRIZ), pulls the PDFs into your workspace, and drafts the patent or paper **section by section** — while you watch and steer from a chat panel.
 
-Trinno guides you through a structured 8-phase TRIZ innovation analysis — from discovering prior art to drafting a patent/paper to autonomous iterative research. It integrates an AI research assistant directly into your editor, so you never leave your workflow.
+**Trinno in 30 seconds:**
 
-### Core workflow
+- 🔍 **Real prior art, not hallucinations** — `/search` queries Google Patents, USPTO PatentsView, OpenAlex, Crossref and Semantic Scholar in parallel (English + Chinese at once); `/download` races 12 open sources to land the actual PDF in `06_References/`.
+- 🧠 **TRIZ built in, not bolted on** — a verified 39×39 contradiction matrix, the 40 inventive principles, Su-Field models, ARIZ-85C, ideality scoring, and S-curve + Hype Cycle analysis. Each is one slash command away.
+- ✍️ **Documents that write themselves** — the agent drafts patents and papers incrementally, one anchored section at a time, and every citation must point to a file it actually downloaded. No phantom references.
+- 🔁 **Research that runs itself** — AutoResearch loops *propose → act → evaluate → ratchet* on your hypothesis, logs every experiment, and reverts failures with jj-backed undo.
+- 👁 **It knows where you are** — every turn is auto-injected with your editor state, git status, project instructions, the current time and the active persona. Expand the tip above any answer to see exactly what was sent.
+- 🔌 **Bring your own model** — any OpenAI-compatible endpoint (a local relay or NVIDIA-hosted models), plus MCP servers and custom skills.
+
+## What is TRIZ?
+
+[TRIZ](https://en.wikipedia.org/wiki/TRIZ) is a systematic innovation methodology distilled from millions of patents. Its core insight: most inventive problems have been solved before, and those solutions follow recognizable patterns. Trinno operationalizes it — describe a bottleneck and `/contradiction` maps it onto the 39 engineering parameters, then returns the inventive principles that historically resolved that trade-off.
+
+You don't need to know TRIZ to use Trinno. Ask plain questions and the right method is matched automatically:
+
+| You ask about… | Trinno reaches for |
+|---|---|
+| A technical bottleneck / inventive problem | TRIZ contradiction analysis |
+| Strategy / competitor analysis | SWOT + PEST |
+| Evidence synthesis | PRISMA |
+| Clinical / biomedical questions | PICO → PRISMA |
+| An emerging tech / market landscape | PEST → SWOT |
+| Something still undefined | 5W1H structured inquiry |
+
+## Quick Start
+
+1. **Install** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Open1s.trinno-research) or [Open VSX](https://open-vsx.org/extension/Open1s/trinno-research) (VSCodium, Theia, code-server, Gitpod).
+2. **Open a workspace folder** — Trinno detects or creates the 8-phase directory structure.
+3. **Point it at a model** — one block in `~/.bos/conf/config.toml` (command palette → **Open Trinno Config** scaffolds the file):
+
+   ```toml
+   [global_model]
+   model = "nvidia/minimaxai/minimax-m3.1-flash"  # nvidia/ is the provider prefix
+   base_url = "http://127.0.0.1:11436/v1"         # any OpenAI-compatible endpoint
+   api_key = "..."                                # stored in secrets
+   ```
+
+4. **Open the panel** — the Research Assistant icon in the activity bar, or `Cmd+Shift+C`.
+5. **Start with `/init`** — scaffolds your project, then just chat.
+
+### Your first ten minutes
+
+```text
+you: /init fuel-cell bipolar plate
+     → 8 phase folders + AGENTS.md scaffolded
+
+you: /search metallic bipolar plate forming process
+     → patents + papers from 5 databases, EN+ZH in parallel → 01_Discover/
+
+you: /contradiction forming accuracy vs manufacturing cost
+     → contradiction matrix → principles 10, 35, 19 … with reasoning
+
+you: /s-curve metallic bipolar plates formability TRL 4
+     → S-curve + Hype Cycle SVG saved to 02_TRL/
+
+you: /download 10.1016/j.jpowsour.2023.233666
+     → PDF raced from 12 sources into 06_References/
+
+you: patent a bipolar plate with gradient pore channels
+     → the agent drafts 07_Patent/patent.md section by section,
+       citing only the files it actually downloaded
+```
+
+That is the whole loop: **discover → analyse → assess → reference → draft.**
+
+## The 8-Phase Workflow
 
 ```
 01_Discover → 02_TRL → 03_Analyze → 04_Synthesize → 05_Deliver → 06_References → 07_Patent → 08_AutoResearch
@@ -33,120 +100,56 @@ Trinno guides you through a structured 8-phase TRIZ innovation analysis — from
 | **05_Deliver** | Write research paper | `paper.md` |
 | **06_References** | Download & organize references | PDFs, `library.md`, `catalog.md` |
 | **07_Patent** | Incrementally draft patent | `patent.md` |
-| **08_AutoResearch** | Autonomous iterative research (propose→act→evaluate→ratchet) | `scope.md`, `eval.md`, `experiments/log_N.md` |
+| **08_AutoResearch** | Autonomous iterative research | `scope.md`, `eval.md`, `experiments/log_N.md` |
 
 ---
 
-## Quick Start
+## What's Inside
 
-1. **Install** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Open1s.trinno-research) or [Open VSX](https://open-vsx.org/extension/Open1s/trinno-research) (VSCodium, Theia, code-server, Gitpod)
-2. **Open** a workspace folder — Trinno auto-detects or creates the 8-phase directory structure
-3. **Set your API key** in `~/.bos/conf/config.toml` under `[global_model]` / `[llm.<provider>]` (or run `Open Trinno Config` from the command palette to scaffold the file)
-4. **Open the panel** — click the Research Assistant icon in the activity bar or press `Cmd+Shift+C`
-5. **Start with `/init`** to scaffold your project, then `/search <topic>` to find prior art
+### 🔍 Research Search
 
-## Usage
+- **Five live databases, one command** — Google Patents, USPTO PatentsView, OpenAlex, Crossref and Semantic Scholar are queried in parallel; results are merged and deduplicated.
+- **Bilingual by default** — every query fans out in English and Chinese, so Chinese journals and CN/US patents surface in the same pass.
+- **12-source PDF racing** — `/download` accepts a DOI, arXiv ID, PMID or URL and races arXiv, Unpaywall, Europe PMC, bioRxiv, Zenodo, PubScholar, Sci-Hub mirrors, publisher endpoints and more; the first real file wins and lands in `06_References/`.
+- **Living bibliography** — `06_References/catalog.md` is kept up to date as a table of contents for everything you have collected.
 
-### Walkthrough: Zero to Patent Draft
+### 🧠 TRIZ Analysis Toolkit
 
-```bash
-# 1. Initialize workspace
-/init
-
-# 2. Search prior art (EN + ZH in parallel)
-/search solid-state electrolyte lithium battery
-
-# 3. Deep analysis: contradiction matrix + su-field
-/contradiction
-/su-field
-
-# 4. Explore inventive principles
-/principles
-
-# 5. Assess technology maturity
-/s-curve
-
-# 6. Download relevant papers (alias for /download)
-/get solid-state electrolyte interface stability
-/download 10.1038/nenergy.2016.141
-
-# 7. Draft patent — handled by the master agent (incremental, section by section)
-#    Type it in chat; the agent writes the patent file one section at a time.
-patent a gas diffusion layer with gradient pore structure
-```
-
-> Note: `/init`, `/search`, `/contradiction`, `/download`, etc. are explicit slash commands dispatched by Trinno. Plain phrases like `patent ...` or `write me a paper ...` are free-form prompts the master agent interprets in context.
-
-### General Chat
-
-Ask questions directly in the chat — Trinno automatically selects the right research methodology:
-
-| Problem Type | Auto-matched Method |
+| Tool | What it gives you |
 |---|---|
-| Technical bottleneck / Inventive problem | TRIZ contradiction analysis |
-| Strategic / Competitor analysis | SWOT + PEST |
-| Evidence synthesis | PRISMA |
-| Clinical / Biomedical | PICO → PRISMA |
-| Emerging tech / Market landscape | PEST → SWOT |
-| Undefined problem | 5W1H structured inquiry |
+| `/contradiction` | 39×39 contradiction matrix (rebuilt from cross-verified sources, 623 populated cells) with the canonical Altshuller recommendations |
+| `/principles` | The 40 inventive principles, searchable, with canonical examples |
+| `/su-field` | Substance-Field modelling for harmful / insufficient interactions |
+| `/ariz` | The full ARIZ-85C algorithm: problem → contradictions → Su-Field → physical contradiction → solution plan |
+| `/ideality` | Benefit / cost / harm scoring of candidate solutions |
+| `/s-curve` | Technology maturity stage, TRL assessment, and an SVG chart with a Gartner Hype Cycle overlay |
 
-### Quick Actions
+The deterministic engines behind these tools are pure, tested TypeScript — the LLM narrates their findings, it does not invent them.
 
-| Action | How |
-|---|---|
-| Reference a file | Type `@<path>` for auto-complete |
-| Switch model | Click the model button in the status bar |
-| Manage sessions | Click the session name in the status bar, `Ctrl+N` new, `Ctrl+Z` delete |
-| Compact context | `/compact` (when conversation gets long) |
-| Undo insert | `Cmd+Shift+Z` |
-| Interrupt generation | Press `Esc` or click the ■ button |
+### ✍️ Paper & Patent Writing
 
-### File References
+- **Incremental drafting** — the model writes section by section with marker anchoring, so long documents never blow the context window (up to 20 auto-write turns per document, abortable at any time).
+- **Grounded content** — drafting tools call the TRIZ engines and search results, so claims trace back to data.
+- **Reference enforcement** — every citation must correspond to a real file in `06_References/`.
 
-Reference workspace files in messages with `@` — Trinno automatically reads the file and includes its content in the context:
+### 🔁 AutoResearch Loop
 
-```
-Please analyze the patents in @01_Discover/patants.json and find the technical contradictions with the technology implemented in @src/main.py
-```
+Give `/auto <hypothesis>` a goal and it runs the Karpathy-style loop:
 
-### Pasted Images
+1. **Propose** a change toward the hypothesis
+2. **Act** — modify code/files
+3. **Evaluate** against the locked metric in `08_AutoResearch/eval.md`
+4. **Ratchet** — keep improvements, revert regressions (jj snapshots every iteration)
 
-Paste a screenshot or a copied figure (Ctrl/Cmd+V) straight into the chat input — it attaches to the next message and the model sees it on the first round of the turn. Up to 4 images per message; each shows as a removable thumbnail chip. Text pastes keep working as usual.
+Every iteration is logged to `08_AutoResearch/experiments/log_N.md` with before/after metrics and a verdict. `/auto pause|resume|status|log` keeps you in control.
 
-> **Requires a vision-capable model.** A text-only model rejects the image parts and the turn fails with the provider error. Pasted images are kept in memory only — they are not saved to `06_References/` or restored when a session is reopened.
+### 👁 Context-Aware Chat
 
----
-
-## Features
-
-### Slash Commands
-
-| Command | Description |
-|---|---|
-| `/init` | Scaffold 8-phase workspace |
-| `/search <query>` | Search patents, papers, and solutions (aliases: `/s`, `/find`) |
-| `/contradiction` | TRIZ contradiction matrix analysis (aliases: `/c`, `/contra`) |
-| `/principles` | Browse 40 inventive principles (aliases: `/p`, `/princ`) |
-| `/s-curve` | Technology maturity assessment with S-curve + Hype Cycle (aliases: `/sc`, `/scurve`) |
-| `/ideality` | Evaluate system ideality (aliases: `/i`, `/ideal`) |
-| `/su-field` | Substance-Field model analysis (aliases: `/sf`, `/sufield`) |
-| `/download <DOI>` | Download a paper by DOI / arXiv ID / PMID / URL (aliases: `/d`, `/dl`, `/get`) |
-| `/auto <hypothesis>` | Start AutoResearch iteration loop — propose→act→evaluate→ratchet (aliases: `/a`, `/autoresearch`) |
-| `/undo` | Undo the last AI prompt — jj-based, supports chained undo (alias: `/u`) |
-| `/goal` | Set, view, and track a persistent research goal (alias: `/g`) |
-| `/ping` | Probe LLM token limits (context window, max output, working limit) |
-| `/sandbox` | Toggle / inspect sandbox mode (alias: `/sb`) |
-| `/compact` | Compact current session: summarize old messages when context grows long |
-| `/recover` | Recover from token limit: trim stale messages and large tool results |
-| `/context` | Show the `<auto_context>` block injected into the last turn — sections, size, build time, exact text (alias: `/ctx`) |
-
-### Automatic Context
-
-Every chat turn is prefixed with a machine-generated `<auto_context>` block, so the model starts out knowing what you are looking at instead of spending tool calls finding out:
+Every chat turn is prefixed with a machine-generated `<auto_context>` block, so the model starts out knowing where you are instead of spending tool calls finding out:
 
 ```
 <auto_context>
-## Current Time           # UTC, local time + offset/timezone, weekday — the model's only clock
+## Current Time           # UTC, local time + timezone, weekday — the model's only clock
 ## Runtime                # persona + brief, model, endpoint origin, session, sandbox, MCP servers
 ## Editor & Notebook      # focused file, language, cursor, selection, open files, notebook cells
 ## Project Instructions   # AGENTS.md, CLAUDE.md, .instructions.md, .agent.md, CONTEXT.md
@@ -155,91 +158,91 @@ Every chat turn is prefixed with a machine-generated `<auto_context>` block, so 
 </auto_context>
 ```
 
-- **Per turn, not per session** — the agent is reused across messages, so the block is rebuilt every turn rather than cached into the system prompt; switch files and the next turn already knows
-- **Bounded** — `[context] auto_inject_budget` (default 6000 chars) with a per-section share, so a large `AGENTS.md` cannot crowd out git state and layout
-- **Knows the clock** — time and runtime are injected because the model has neither: without them it dates its work from the training cutoff and cannot say which persona, model or endpoint is answering
-- **Best effort** — a missing file, non-git workspace or slow git probe drops one section instead of failing the turn
-- **Visible in the chat** — a turn that received a block shows one collapsed tip (sections + size) above the answer; expand it to read the exact injected text
-- **Inspectable** — `/context` prints the exact block that was sent, with its size and section list
-- **Switchable** — `[context] auto_inject = false` turns both halves off; `auto_inject_time` / `auto_inject_runtime` disable one section
+- **Per turn, not per session** — switch files and the next turn already knows.
+- **Bounded** — a 6000-char budget with per-section shares, so a large `AGENTS.md` cannot crowd out git state.
+- **Visible** — a collapsed tip above each answer shows the sections and size; expand it to read the exact injected text. `/context` prints the same block on demand.
+- **Switchable** — `[context] auto_inject = false` disables it; `auto_inject_time` / `auto_inject_runtime` disable one section.
 
-### AI Research Assistant
+On top of that: reference files with `@<path>` (auto-complete included), paste screenshots straight into the input (up to 4 per message, vision-capable model required), and manage persistent multi-session history.
 
-- **Multi-methodology**: TRIZ, PRISMA, SWOT, PEST, 5W1H, PICO
-- **Multilingual search**: EN + ZH queries in parallel, Chinese journal support
-- **Context-aware**: automatically reads your notebook and workspace files, plus a per-turn `<auto_context>` block (editor, git, instructions, layout)
-- **Tool-augmented**: file read/write/edit, web search, paper download, bash execution
-- **Contracted prompts**: every prompt declares which mechanism enforces it — tool schemas, an injected invariant block, runtime validation of the output, or a drift test ([docs/prompts.md](docs/prompts.md))
-- **Session management**: persistent chat history, compact summaries, multi-session switching
+### 🤝 Subagent Orchestration
 
-### Subagent Orchestration
-
-The master agent can delegate bounded, read-only research tasks to background subagents that run in parallel and report back via notifications:
+The master agent can delegate bounded, read-only research tasks to background subagents that run in parallel and report back via structured notifications:
 
 | Tool | Purpose |
 |---|---|
 | `spawn_agent` | Launch a subagent with a chosen skill + goal, returns a `jobId` |
-| `list_agents` | List currently tracked subagents and their statuses |
+| `list_agents` | List tracked subagents and their statuses |
 | `get_agent_result` | Pull a subagent's output, error, and elapsed time |
 | `stop_subagent` | Cancel a still-running subagent |
 
-- **Read-only by design** — write tools (`write_file`, `edit_file`, `bash`, etc.) are filtered out before the subagent sees them
-- **Skill loading** — every spawn injects `~/.bos/skills/<name>/SKILL.md` into the subagent system prompt; missing skills surface a warning rather than failing silently
-- **Rich notifications** — when a subagent finishes, the master agent receives a structured payload (status, output, error, goal, skill name, elapsed time) instead of a bare string
-- **Self-rate-limit handling** — subagent streams automatically retry on 429/rate-limit responses (up to 3 attempts with exponential backoff); non-rate-limit errors are reported as `failed` with the error message
-- **Display + memory lifecycle** — completed subagents stay visible for 3 s so the UI can flash them, then are evicted from memory
+Subagents are **read-only by design** (write tools are filtered out before they see them), load skills from `~/.bos/skills/<name>/SKILL.md`, and retry rate-limited streams automatically.
 
-### Patent & Paper Writing
+### 🛟 Safety Nets
 
-- **Incremental**: LLM writes section by section (marker-anchored), preventing context overflow
-- **Grounded**: uses TRIZ tools (`triz_contradiction`, `triz_principles`, etc.) to base content on real data
-- **Controllable**: up to 20 auto-write turns per document, abort at any time
-- **Reference enforcement**: every citation must correspond to a real file downloaded to `06_References/` — no phantom references
+- **`/undo`** — every AI prompt is a jj snapshot; undo is chainable and survives restarts.
+- **Sandbox mode** — inspect or toggle with `/sandbox`.
+- **`/compact`** — summarize old messages when the session grows long; **`/recover`** trims stale messages and oversized tool results after a token-limit error.
+- **Contracted prompts** — every prompt declares its enforcement mechanism (tool schemas, injected invariants, runtime output validation, drift tests) and is covered by tests. See [docs/prompts.md](docs/prompts.md).
 
-### AutoResearch Loop (Karpathy Pattern)
+## Command Reference
 
-- **Iterative research**: propose a hypothesis → modify code/files → evaluate against fixed metric → ratchet (keep or revert)
-- **Scope & eval files**: `08_AutoResearch/scope.md` defines the research boundaries; `08_AutoResearch/eval.md` defines the locked evaluation metric
-- **Experiment logging**: every iteration is logged to `08_AutoResearch/experiments/log_{N}.md` with hypothesis, before/after metrics, and verdict
-- **jj-backed undo**: each iteration is snapshot with jj; failed experiments auto-revert
-- **Reference management**: `06_References/catalog.md` serves as a living table of contents for all downloaded papers, patents, and datasets
+| Command | What it does | Aliases |
+|---|---|---|
+| `/init [name] [goal]` | Scaffold the 8-phase workspace (folders + READMEs + AGENTS.md) | `/setup`, `/new` |
+| `/search [patents\|papers\|tech\|all] <query> [limit N]` | Search patents, papers and technical solutions | `/s`, `/find` |
+| `/contradiction <improving> vs <worsening>` | TRIZ contradiction matrix analysis | `/c`, `/contra` |
+| `/principles [search <kw>\|list\|<n>]` | Browse / search the 40 inventive principles | `/p`, `/princ` |
+| `/su-field <s1> <s2> <field> [harmful\|insufficient]` | Substance-Field model analysis | `/sf`, `/sufield` |
+| `/ariz [<improving> vs <worsening>:] <problem>` | Run the ARIZ-85C inventive problem-solving algorithm | `/az` |
+| `/ideality benefits: … costs: … harms: …` | Evaluate system ideality | `/i`, `/ideal` |
+| `/s-curve <tech> <metric> [TRL n]` | Maturity analysis, S-curve + Hype Cycle SVG | `/sc`, `/scurve` |
+| `/download <DOI\|arXiv\|PMID\|URL>` | Race 12 sources for the PDF → `06_References/` | `/d`, `/dl`, `/get` |
+| `/goal <text>\|edit\|status\|pause\|resume\|log\|clear` | Persistent research goal, injected into every turn | `/g` |
+| `/auto <hypothesis>\|status\|pause\|resume\|log\|clear` | AutoResearch iteration loop | `/a`, `/autoresearch` |
+| `/undo` | Undo the last AI prompt (jj-backed, chainable) | `/u` |
+| `/ping` | Probe the model's token limits | — |
+| `/sandbox` | Show sandbox configuration and status | `/sb` |
+| `/context` | Show the exact `<auto_context>` block injected last turn | `/ctx` |
+| `/compact` *(panel)* | Summarize old messages when the session grows long | — |
+| `/recover [keep N]` *(panel)* | Recover from a token limit | — |
 
-### S-Curve Enhancements
+> Slash commands are dispatched by Trinno itself. Plain phrases like `patent a …` or `write me a paper …` are free-form prompts the master agent interprets in context.
 
-- **Exit lifecycle stage**: technology lifecycle now includes `exit` phase after decline — complete obsolescence with archived knowledge
-- **Gartner Hype Cycle overlay**: SVG chart includes a Hype Cycle phase bar below the curve, mapping S-curve stages to Hype Cycle phases (Innovation Trigger → Peak → Trough → Slope → Plateau)
-- **PhaseWriter SVG output**: S-curve SVG is automatically saved to `02_TRL/` directory
+### Quick Actions
+
+| Action | How |
+|---|---|
+| Reference a file | Type `@<path>` for auto-complete |
+| Switch model | Click the model button in the status bar |
+| Manage sessions | Click the session name in the status bar, `Ctrl+N` new, `Ctrl+Z` delete |
+| Paste an image | `Ctrl/Cmd+V` in the chat input |
+| Undo insert | `Cmd+Shift+Z` |
+| Interrupt generation | `Esc` or the ■ button |
 
 ---
 
 ## Configuration
 
-### Advanced: `~/.bos/conf/`
-
-Trinno uses TOML config files and a skills directory under `~/.bos/`:
+Trinno keeps state under `~/.bos/`:
 
 ```
 ~/.bos/
 ├── skills/          # user-installed skills (SKILL.md per sub-directory)
-└── conf/            # TOML configuration files
-    ├── config.toml   # BrainOS core config
-    └── app.toml      # Trinno-specific MCP servers
+└── conf/
+    ├── config.toml  # core config: models, agent, proxy, context, sandbox
+    └── app.toml     # Trinno-specific MCP servers
 ```
 
-#### BrainOS Core Config (`~/.bos/conf/config.toml`)
+### Models (`~/.bos/conf/config.toml`)
 
 ```toml
-[general]
-name = "TRINNO"
-version = "2.2.0"
-environment = "release"
-
 [global_model]
-model = "nvidia/minimaxai/minimax-m2.7"
+model = "nvidia/minimaxai/minimax-m3.1-flash"
 base_url = "http://127.0.0.1:11436/v1"
 api_key = "<stored in secrets>"
 
-# Additional LLM providers
+# Additional providers — switch from the status-bar model button
 [llm.minimax]
 model = "nvidia/minimaxai/minimax-m2.7"
 base_url = "https://integrate.api.nvidia.com/v1"
@@ -259,6 +262,12 @@ api_key = "<stored in secrets>"
 max_iterations = 100
 timeout_seconds = 30
 
+[context]
+auto_inject = true            # master switch for the <auto_context> block
+auto_inject_time = true       # current date/time + timezone
+auto_inject_runtime = true    # persona, model, session, platform
+auto_inject_budget = 6000     # total character budget for the block
+
 [proxy]
 http_proxy = "http://127.0.0.1:9981"
 https_proxy = "http://127.0.0.1:9981"
@@ -267,21 +276,18 @@ https_proxy = "http://127.0.0.1:9981"
 level = "trace"
 console = false
 
-[bus]
-max_queue_size = 1000
-
 [sandbox]
 enabled = false
 ```
 
-#### Remote Skills (`~/.bos/conf/config.toml`)
+### Remote Skills (`~/.bos/conf/config.toml`)
 
-Trinno can discover and load skills from remote git repos. Configure repos under `skills_registry.skills`:
+Trinno discovers and loads skills from remote git repos:
 
 ```toml
 [[skills_registry.skills]]
 name = "Awesome-Journal-Scholar-Skills"
-description = "Research topic selection, core progress identification, strategy planning, tables and figures specs, replication and data availability prep, submission and revision"
+description = "Research topic selection, strategy planning, tables and figures specs, submission and revision"
 repo = "https://gitee.com/open1s/Awesome-Journal-Skills.git"
 ref = "main"
 
@@ -305,9 +311,7 @@ description = "Skills aggregated from multiple mirrors"
 ref = "main"
 ```
 
-#### MCP Servers (`~/.bos/conf/app.toml`)
-
-Trinno-specific MCP server definitions. VS Code `chat.mcp.servers` takes precedence over this file.
+### MCP Servers (`~/.bos/conf/app.toml`)
 
 ```toml
 [[mcp.servers]]
@@ -316,7 +320,6 @@ type = "stdio"
 command = "npx"
 args = ["-y", "chrome-devtools-mcp@latest", "--slim", "--headless"]
 
-# stdio servers spawn locally via command + args
 # http servers use url instead of command/args
 # [[mcp.servers]]
 # name = "hello"
@@ -324,9 +327,26 @@ args = ["-y", "chrome-devtools-mcp@latest", "--slim", "--headless"]
 # url = "http://127.0.0.1:8000/mcp"
 ```
 
-MCP status is shown in the bottom status bar. Connected servers' tools are available to the LLM as regular function calls.
+MCP status is shown in the bottom status bar; connected servers' tools are available to the LLM as regular function calls. VS Code `chat.mcp.servers` takes precedence over this file.
 
 ---
+
+## FAQ
+
+**Does everything need an API key?**
+Only the model. The search and download sources are open APIs used without keys; an optional Serper key unlocks an extra patent source.
+
+**Which models work?**
+Any OpenAI-compatible endpoint — a local relay (vLLM, Ollama-style) or NVIDIA-hosted models via the `nvidia/` prefix. Use `/ping` to probe a model's context window and output limit. Vision features need a vision-capable model.
+
+**Do I need to learn TRIZ?**
+No. The slash commands wrap the methodology; plain-language questions get the right method automatically (see the table above).
+
+**Where do my files go?**
+Everything lives in your workspace: search results in `01_Discover/`, charts in `02_TRL/`, PDFs in `06_References/`, drafts in `05_Deliver/` and `07_Patent/`. Chat history and config live under `~/.bos/`.
+
+**Is my code sent anywhere?**
+Only to the model endpoint you configured. The `<auto_context>` block carries endpoint origin, never keys or query strings; sandbox mode gates shell execution.
 
 ## Development
 
@@ -346,13 +366,13 @@ npm run cold-start          # run cold-start probe to verify the worker can boot
 
 > **Note:** Although `package.json` declares `packageManager: yarn@4.13.0`, the project conventionally uses **npm** for compile, lint and tests. Three lockfiles coexist (`bun.lock`, `package-lock.json`, `yarn.lock`); pick npm unless the build pipeline specifically chooses otherwise.
 
-### Project structure
+### Project Structure
 
 ```
 src/
   extension.ts       # entry point
   chat/              # sidebar panel, webview, agent process, session storage
-  papers/            # paper downloader (9+ sources raced concurrently)
+  papers/            # paper downloader (12 sources raced concurrently)
   bos/               # BOS framework: slash commands, TRIZ domain, AI infra
     worker.ts         # agent process (JSON-over-stdio)
     main.ts           # BOS root composition
@@ -368,7 +388,13 @@ src/
   test/suite/        # Mocha + @vscode/test-electron unit & e2e tests
 ```
 
----
+## Documentation
+
+- [USER_GUIDE.md](USER_GUIDE.md) — full walkthrough, including all `[context]` keys
+- [docs/prompts.md](docs/prompts.md) — the prompt system and its adherence tiers
+- [docs/ariz.md](docs/ariz.md) — the ARIZ-85C engine
+- [docs/persona.md](docs/persona.md) — personas
+- [CHANGELOG.md](CHANGELOG.md) — release notes
 
 ## License
 
