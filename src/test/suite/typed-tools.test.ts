@@ -3,6 +3,7 @@ import { strict as assert } from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { clipBashStream } from '../../bos/infrastructure/http/coding_tools.js';
 
 interface AnyTool {
   name: string;
@@ -79,5 +80,33 @@ describe('typed defineTool contracts (ezbos 2.x)', () => {
     assert.deepEqual(Object.keys(bash.schema.properties!).sort(), ['command', 'timeout']);
     const out = await bash.callback({ command: 'echo typed-ok', __call_id__: 't1' });
     assert.ok(out.includes('typed-ok'), `unexpected: ${out.slice(0, 200)}`);
+  });
+
+  /**
+   * A failing test log is read from both ends: the command near the top, the
+   * assertion summary at the bottom. The engine's tool-output cap would keep one
+   * end and drop the other, so the bash tool clips first and says how much went
+   * missing — this test pins that both ends survive.
+   */
+  it('clipBashStream keeps both ends of a long log and names the elision', () => {
+    const head = 'HEAD-MARKER run started\n';
+    const middle = 'x'.repeat(40_000);
+    const tail = '\nTAIL-MARKER 3 failing\n';
+    const clipped = clipBashStream(head + middle + tail);
+
+    assert.ok(clipped.length < 11_200, `not clipped: ${clipped.length}`);
+    assert.ok(clipped.startsWith('HEAD-MARKER'), 'head was dropped');
+    assert.ok(clipped.endsWith('TAIL-MARKER 3 failing\n'), 'tail was dropped');
+    assert.match(clipped, /characters elided/, 'elision marker missing');
+    // A short stream is returned untouched — no marker, no re-slicing.
+    assert.equal(clipBashStream('short output'), 'short output');
+  });
+
+  it('bash clips a long stdout end-to-end without losing the failure line', async () => {
+    const bash = all.find(t => t.name === 'bash')!;
+    const cmd = `node -e "process.stdout.write('A'.repeat(20000)+'LAST-LINE\\\\n')"`;
+    const out = await bash.callback({ command: cmd, __call_id__: 't2' });
+    assert.ok(out.includes('LAST-LINE'), 'tail of a long stdout was lost');
+    assert.ok(out.includes('characters elided'), 'elision was not announced');
   });
 });

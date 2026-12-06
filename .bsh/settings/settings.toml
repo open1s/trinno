@@ -5,6 +5,7 @@ schema_version = 0
 [agent]
 system_prompt = ""
 complete = false
+reasoning_effort = "high"
 permission = "danger-full-access"
 bash_enabled = true
 file_tools_enabled = true
@@ -16,6 +17,7 @@ context_budget = 131072
 llm_timeout_secs = 3600
 llm_max_retries = 3
 shell_timeout_secs = 300
+generation_policy = "off"
 mcp_servers = []
 
 [disabled]

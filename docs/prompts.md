@@ -46,7 +46,7 @@ Invariants are appended by `withInvariants()` under the heading
 | `chat.goal` | task | L0/L1/L3 | `src/bos/worker.ts` | active-goal state machine |
 | `chat.incremental.bootstrap` | writer | L0/L1/L3 | `src/chat/incremental_writer.ts` | first section |
 | `chat.incremental.continue` | writer | L0/L1/L3 | `src/chat/incremental_writer.ts` | next section |
-| `chat.methodology` | system | L1/L3 | `src/bos/worker.ts` | pipeline + rules contract |
+| `chat.methodology` | system | L1/L3 | `src/bos/worker.ts` | pipeline + rules contract, work modes (research/code/design), run budget rendered from the `[agent]` shape |
 | `chat.paper.instructions` | writer | L1/L3 | `src/chat/write_paper.ts` | paper instruction block |
 | `chat.paper.once` | writer | L1/L3 | `src/bos/worker.ts` | host-triggered paper workflow |
 | `chat.persona.fallback` | system | L1/L3 | `src/bos/worker.ts` | default identity |
@@ -58,6 +58,41 @@ Invariants are appended by `withInvariants()` under the heading
 | `probe.context.historian` | task | L1/L3 | `src/bos/slash-commands/ping.ts` | context-capacity self-test |
 | `subagent.system` | system | L0/L1/L3 | `src/bos/infrastructure/subagent-manager.ts` | spawned subagents |
 | `task.triz.contradiction` | task | L1/L3 | `src/bos/slash-commands/contradiction.ts` | /contradiction analysis |
+
+## Runtime facts in prompts
+
+A prompt must never assert a number the engine can change. `chat.methodology`
+takes a `RunBudget` (`maxSteps`, `toolOutputCap`, `contextBudget`, `maxTokens`)
+and generates its `## Run Budget (this turn)` block from it; `worker.ts` passes
+the effective `[agent]` shape it hands to `AgentFactory.create()`, so the model
+plans against the same limits the run is capped by. The builder defaults to
+`DEFAULT_RUN_BUDGET` when no shape is given, and
+`src/test/suite/prompt-contract.test.ts` renders two different shapes to prove
+the block follows its input (and that the old hard-coded "100K chars" claim
+cannot come back).
+
+The same rule covers the tool offer: the request advertises a subset of the
+registered tools, so the prompt says a missing tool is still callable by name and
+`find_tool` finds one the model cannot name — instead of teaching it to report a
+tool as unavailable.
+
+## Work modes
+
+`chat.methodology` routes every request to one of three modes before the first
+tool call, and each mode carries its own loop, artifact and proof of done:
+
+| Mode | Loop | Artifact | Proof |
+| --- | --- | --- | --- |
+| Research | scope → evidence → analysis → synthesis → deliverable | phase `.md`/`.typ` | cited sources, read back |
+| Code | locate → read region and callers → smallest edit → run the repo's check | the diff | the command that ran and its output |
+| Design | constraints → 2–3 options with trade-offs → one spec → prototype → review | spec + runnable prototype | the review rubric, line by line |
+
+The research pipeline (`01_Discover` … `08_AutoResearch`) is unchanged and still
+the mode research runs in; `## Coding` and `## Design` carry the rules the old
+research-only text was missing — read before writing, smallest sufficient change,
+file work through file tools rather than shell rewrites, the repo's own check
+before "done", options with trade-offs rather than a single guess, a spec with
+states and failure modes, and a self-review that names the weakest point.
 
 ## Changing a prompt
 

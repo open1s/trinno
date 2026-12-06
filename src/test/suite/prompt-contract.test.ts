@@ -10,6 +10,7 @@ import {
 } from '../../bos/prompts/contract.js';
 import { listPrompts, promptIds } from '../../bos/prompts/registry.js';
 import '../../bos/prompts/index.js';
+import { buildMethodologyPrompt, type RunBudget } from '../../bos/prompts/system.js';
 
 /**
  * Every prompt surface that must exist. If a prompt is deleted or renamed
@@ -131,4 +132,39 @@ describe('prompt contract (drift guards)', () => {
       );
     });
   }
+});
+
+/**
+ * The methodology prompt is the one place that tells the model what one run may
+ * spend. It used to hard-code "100K chars per call" long after the engine's real
+ * cap had become a configurable 16 000, so these tests pin the rendering to the
+ * shape the worker actually passes in.
+ */
+describe('chat.methodology — run budget is rendered, not hard-coded', () => {
+  const render = (b: RunBudget) => buildMethodologyPrompt('', b);
+
+  it('states the steps, tool-result cap and answer ceiling it was given', () => {
+    const text = render({ maxSteps: 42, toolOutputCap: 12_345, contextBudget: 0, maxTokens: 8_192 });
+    assert.ok(text.includes('Steps: 42 ReAct steps'), 'step budget not rendered');
+    assert.ok(text.includes('at most 12345 characters'), 'tool-result cap not rendered');
+    assert.ok(text.includes('at most 8192 output tokens'), 'answer ceiling not rendered');
+  });
+
+  it('describes history ageing according to the context budget', () => {
+    const on = render({ maxSteps: 100, toolOutputCap: 16_000, contextBudget: 60_000 });
+    assert.ok(on.includes('aged at ~60000 tokens'), 'ageing budget not rendered');
+    const off = render({ maxSteps: 100, toolOutputCap: 16_000, contextBudget: 0 });
+    assert.ok(off.includes('not aged by the engine'), 'disabled ageing not described');
+  });
+
+  it('falls back to the engine answer ceiling when max_output_tokens is unset', () => {
+    const text = render({ maxSteps: 100, toolOutputCap: 16_000, contextBudget: 0 });
+    assert.ok(text.includes("the engine's own output ceiling"), 'unset ceiling not described');
+  });
+
+  it('carries no stale hard-coded cap', () => {
+    const text = render({ maxSteps: 100, toolOutputCap: 16_000, contextBudget: 0 });
+    assert.ok(!/100K chars/.test(text), 'the removed 100K claim is back');
+    assert.ok(!/10 ReAct steps/.test(text), 'the engine default leaked back in');
+  });
 });

@@ -26,7 +26,7 @@ import { streamAgent } from './infrastructure/ai/streaming.js';
 import { EzbosError } from '@open1s/ezbos';
 import type { ChatImage } from './chat_image.js';
 import { buildChatContent, normalizeChatImages } from './chat_image.js';
-import { getAgentFactory } from './infrastructure/agent-factory.js';
+import { getAgentFactory, DEFAULT_CHAT_RUN_SHAPE, type AgentRunShape } from './infrastructure/agent-factory.js';
 import { getModelConfig } from './infrastructure/config/model-config.js';
 import { createSlashCommandRegistry, SlashCommand } from './slash-commands/index.js';
 import { searchMemories, listMemories, addMemory } from '../chat/memory.js';
@@ -149,7 +149,8 @@ async function closeDeps(oldDeps: typeof deps): Promise<void> {
   try { await oldDeps.trlAssessor.dispose(); } catch { }
   try { await oldDeps.summarizer.dispose(); } catch { }
 }
-const activeAgents = new Map<string, { started: any; agent: any; model: string | null; baseUrl: string | null; apiKey: string | null; apiMode: string | null; reasoningEffort: string | null; skillContent: string | null }>();
+type ActiveAgent = { started: any; agent: any; model: string | null; baseUrl: string | null; apiKey: string | null; apiMode: string | null; reasoningEffort: string | null; skillContent: string | null; runShape: string | null };
+const activeAgents = new Map<string, ActiveAgent>();
 
 const slashRegistry = createSlashCommandRegistry();
 
@@ -900,6 +901,7 @@ process.stdin.on('data', (chunk: Buffer) => {
                   msg.apiMode,
                   msg.reasoningEffort,
                   msg.images,
+                  msg.agentOptions,
                 );
               });
             } else {
@@ -933,6 +935,7 @@ process.stdin.on('data', (chunk: Buffer) => {
                 msg.apiMode,
                 msg.reasoningEffort,
                 msg.images,
+                msg.agentOptions,
               );
             }
           });
@@ -1172,7 +1175,7 @@ export function buildRecoverSessionJson(messages: Array<{ role?: string; content
   });
 }
 
-async function handleChatWithEmit(text: string, context: string | null | undefined, persona: { name: string; prompt: string } | undefined, apiKey: string | undefined, systemSummary: string | undefined, localEmit: (type: string, data: any) => void, signal: AbortSignal, messageId?: string, sessionId?: string, brainOsSession?: string, skillContent?: string, model?: string, baseUrl?: string, toolPermissions?: ToolPermissionConfig, mcpServers?: McpServerConfig[], sandboxEnabled?: boolean, apiMode?: string, reasoningEffort?: string, images?: ChatImage[]): Promise<void> {
+async function handleChatWithEmit(text: string, context: string | null | undefined, persona: { name: string; prompt: string } | undefined, apiKey: string | undefined, systemSummary: string | undefined, localEmit: (type: string, data: any) => void, signal: AbortSignal, messageId?: string, sessionId?: string, brainOsSession?: string, skillContent?: string, model?: string, baseUrl?: string, toolPermissions?: ToolPermissionConfig, mcpServers?: McpServerConfig[], sandboxEnabled?: boolean, apiMode?: string, reasoningEffort?: string, images?: ChatImage[], agentOptions?: Partial<AgentRunShape>): Promise<void> {
   // The panel re-validated these already; the worker stdin is untyped too.
   const chatImages = normalizeChatImages(images);
   text = `[You reference Current Time: ${new Date().toISOString()}]\n${text}`;
@@ -1199,6 +1202,11 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
   }
   lastApiKey = apiKey;
 
+  // `[agent]` limits for this turn: the file's values on top of the defaults,
+  // so a partial block never leaves the engine's 10-step ceiling in charge.
+  // Computed before the prompt so the prompt can state the numbers in force.
+  const runShape: AgentRunShape = { ...DEFAULT_CHAT_RUN_SHAPE, ...(agentOptions ?? {}) };
+
   let systemPrompt: string;
   if (skillContent) {
     const soul = loadSoulMd();
@@ -1208,7 +1216,7 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
     const personaPrompt = persona && typeof persona.prompt === 'string' && persona.prompt.trim()
       ? persona.prompt.trim()
       : FALLBACK_PERSONA;
-    const methodologyPrompt = buildMethodologyPrompt(loadSoulMd());
+    const methodologyPrompt = buildMethodologyPrompt(loadSoulMd(), runShape);
     const basePrompt = persona && persona.prompt
       ? `${methodologyPrompt}\n\n---\n\n${personaPrompt}`
       : `${personaPrompt}\n\n${methodologyPrompt}`;
@@ -1281,10 +1289,11 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
   const existingAgent = activeAgents.get(sessionKey);
   let started: any;
   let isNew = false;
+  const runShapeKey = `${runShape.maxSteps}/${runShape.toolOutputCap}/${runShape.contextBudget}/${runShape.maxTokens ?? '-'}`;
   // Detect model/baseUrl drift so a mid-session switch takes effect immediately.
   // Without this check, the cached `started` retains the model it was built with.
   const modelChanged = !!existingAgent
-    && (existingAgent.model !== (model || null) || existingAgent.baseUrl !== (baseUrl || null) || existingAgent.apiKey !== (apiKey || null) || existingAgent.apiMode !== (apiMode || null) || existingAgent.reasoningEffort !== (reasoningEffort || null) || existingAgent.skillContent !== (skillContent || null));
+    && (existingAgent.model !== (model || null) || existingAgent.baseUrl !== (baseUrl || null) || existingAgent.apiKey !== (apiKey || null) || existingAgent.apiMode !== (apiMode || null) || existingAgent.reasoningEffort !== (reasoningEffort || null) || existingAgent.skillContent !== (skillContent || null) || existingAgent.runShape !== runShapeKey);
   if (existingAgent && existingAgent.started && !modelChanged) {
     started = existingAgent.started;
     // Don't re-emit MCP/LSP status — unchanged since last message
@@ -1323,6 +1332,7 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
       ...(apiKey ? { apiKey } : {}),
       ...(apiMode ? { apiMode } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
+      ...runShape,
       mcpServers: effectiveMcp,
       onMcpStatus: (namespace, type, comm, status) => {
         mcpStatusMap.set(mcpKey(namespace, type, comm), status === 'connected');
@@ -1333,7 +1343,7 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
     let config = (agent as any)._config;
     log.warn({ config: { model: config.model, baseUrl: config.baseUrl, apiKey: config.apiKey ? '[redacted]' : '', apiMode: config.apiMode, reasoningEffort: config.reasoningEffort } }, 'model info');
     started = await agent.start();
-    activeAgents.set(sessionKey, { started, agent, model: model || null, baseUrl: baseUrl || null, apiKey: apiKey || null, apiMode: apiMode || null, reasoningEffort: reasoningEffort || null, skillContent: skillContent || null });
+    activeAgents.set(sessionKey, { started, agent, model: model || null, baseUrl: baseUrl || null, apiKey: apiKey || null, apiMode: apiMode || null, reasoningEffort: reasoningEffort || null, skillContent: skillContent || null, runShape: runShapeKey });
 
     // Import session state from factory context or from passed brainOsSession
     if (sessionId) {
@@ -1373,6 +1383,12 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
     } catch { /* LSP not available */ }
     localEmit('lsp-status', { name: 'tinymist', status: lspStatus, trackedFile: _trackedTypFile || null });
   }
+
+  // What `/context` reports about the tool offer. Only the reference is kept:
+  // the advertised array is rebuilt per request, so the command inspects the
+  // live agent when you ask instead of snapshotting every schema each turn.
+  (globalThis as any).__TRP_LAST_AGENT = started;
+  (globalThis as any).__TRP_LAST_RUN_SHAPE = { ...runShape };
 
   let userMessage = text;
   if (skillContent) {

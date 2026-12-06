@@ -41,7 +41,43 @@ export interface AgentConfig {
   skipDefaultTools?: boolean;
   /** ezbos 2.x resilience options (circuit breaker + rate limit). Omit for defaults. */
   resilience?: ResilienceConfig;
+  /** Engine ReAct steps one run may take (`withMaxSteps`). Omit for the engine default. */
+  maxSteps?: number;
+  /** Ceiling on the text one tool result may add to the model context (`withToolOutputCap`). */
+  toolOutputCap?: number;
+  /** Send-side history ceiling that arms jsbos 4.1.36 ageing (`withContextBudget`); 0 disables. */
+  contextBudget?: number;
 }
+
+/**
+ * Run-shape limits Trinno gives the chat/research agent.
+ *
+ * The engine's own defaults stop one run after 10 ReAct steps and put no
+ * ceiling on a single tool result: a turn that has to search, download, read
+ * and then write runs out of steps mid-task, and one large result (a paper
+ * dump, a whole source file) is re-sent on every later step of the run. Trinno
+ * raises the ceiling to what `[agent] max_iterations` has always documented and
+ * caps one tool result at 16 000 characters.
+ *
+ * `contextBudget` stays 0 (off) on purpose: arming it also arms jsbos 4.1.36's
+ * mid-turn compaction, and history rewriting stays `/compact`'s job. Set
+ * `[agent] context_budget` to a token count to opt in for a small model window.
+ */
+export type AgentRunShape = Required<
+  Pick<AgentConfig, 'maxSteps' | 'toolOutputCap' | 'contextBudget'>
+> & Pick<AgentConfig, 'maxTokens'>;
+export const DEFAULT_CHAT_RUN_SHAPE: AgentRunShape = {
+  maxSteps: 100,
+  toolOutputCap: 16_000,
+  contextBudget: 0,
+};
+
+/**
+ * Output tokens one chat answer may produce. The engine stops a response at
+ * 4096, which truncates a paper section or a long document mid-sentence;
+ * Trinno raises it and lets `[agent] max_output_tokens` change it.
+ */
+export const DEFAULT_CHAT_MAX_TOKENS = 16_384;
 
 export interface ResilienceConfig {
   circuitBreakerMaxFailures?: number;
@@ -102,6 +138,10 @@ class BuilderLru {
       config.apiKey ?? '-',
       config.apiMode ?? '-',
       config.reasoningEffort ?? '-',
+      config.maxSteps ?? '-',
+      config.toolOutputCap ?? '-',
+      config.contextBudget ?? '-',
+      config.maxTokens ?? '-',
       fnv1aHash(config.systemPrompt),
       fnv1aHash(toolSig),
       fnv1aHash(hookSig),
@@ -304,7 +344,7 @@ class AgentFactory {
 
   private buildAgent(config: AgentConfig): any {
     const temperature = config.temperature ?? 0.7;
-    const maxTokens = config.maxTokens ?? 16384;
+    const maxTokens = config.maxTokens ?? DEFAULT_CHAT_MAX_TOKENS;
 
     const allTools = config.skipDefaultTools
       ? [...(config.tools ?? []), ...(config.extraTools ?? [])]
@@ -351,6 +391,18 @@ class AgentFactory {
     }
     if (config.reasoningEffort) {
       builder = builder.withReasoningEffort(config.reasoningEffort);
+    }
+
+    // Run-shape limits: applied only when asked, so helper agents (compaction,
+    // summarisers, TRIZ assessors) keep the engine's own small ceilings.
+    if (typeof config.maxSteps === 'number' && config.maxSteps > 0) {
+      builder = builder.withMaxSteps(Math.trunc(config.maxSteps));
+    }
+    if (typeof config.toolOutputCap === 'number' && config.toolOutputCap >= 0) {
+      builder = builder.withToolOutputCap(Math.trunc(config.toolOutputCap));
+    }
+    if (typeof config.contextBudget === 'number' && config.contextBudget >= 0) {
+      builder = builder.withContextBudget(Math.trunc(config.contextBudget));
     }
 
     for (const server of mcpServers) {

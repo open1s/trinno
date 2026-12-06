@@ -84,12 +84,26 @@ code:
   `src/bos/main.ts` (`await deps.brain.stop()`) and
   `AgentFactory.dispose()` in `src/bos/infrastructure/agent-factory.ts`.
 - The builder gained jsbos-4 knobs trinno does not use yet: `withMaxRetries`,
-  `withMaxSteps`, `withToolOutputCap`, `withContextBudget`,
   `withParallelToolCalls`, `withFallback`, `withPlanTool`, `withBash`,
   `withGoalTools`, `withJobTools`, `withMemory`, `withSkillCatalogue`,
   `deferTool(Prefix)`, `withPromptSection`, `registerSkill`. Adopt one only with
   a test that pins its behaviour; `DEFAULT_RESILIENCE` stays the single place
   the shared resilience settings live.
+- **Adopted in 2.2.0** (see `src/bos/infrastructure/agent-run-options.ts`):
+  `withMaxSteps`, `withToolOutputCap`, `withContextBudget`. The engine stops a
+  run after 10 ReAct steps and caps nothing per tool result, which ends a
+  research turn mid-task and lets one paper dump crowd out the rest of the run;
+  `AgentFactory` now applies `DEFAULT_CHAT_RUN_SHAPE` (100 / 16 000 / budget off)
+  unless the caller passes its own, so helper agents (compaction, summariser,
+  TRIZ assessor) keep the engine's small ceilings. `[agent] max_iterations`,
+  `tool_output_cap`, `context_budget` and `max_output_tokens` feed it. Pinned by
+  `src/test/suite/tool-offer.test.ts`.
+- **Tool offer is readable.** `Agent.modelToolDefinitions()` /
+  `withheldTools()` expose the per-request array jsbos 4.1.36 rebuilds, so
+  `describeToolOffer()` (`src/bos/infrastructure/ai/tool-offer.ts`) can say what
+  was withheld, and `/context` prints it. Hosted entries the engine adds
+  (`find_tool`, provider `web_search`) are reported separately — they are not
+  registered tools.
 - `QueryableServer` no longer caches a handler on the object; `stop()` on
   subscriber/queryable now aborts the handler task. New run-shape helpers on
   `Agent` (`compactNow`, `planItems`/`setPlan`, `steer`, `addLiveTool`,

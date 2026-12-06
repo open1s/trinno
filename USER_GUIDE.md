@@ -228,19 +228,24 @@ Keys: same as `[global_model]`.
 
 #### `[agent]` — Execution behavior
 
+These keys are read by the chat worker and applied to the agent it builds. A key
+you leave out keeps the default shown; a key you set overrides it.
+
 | Key | Default | Description |
 |---|---|---|
-| `max_iterations` | `100` | Max tool-call steps per response |
+| `max_iterations` | `100` | ReAct steps one run may take (range 1–1000). The engine's own ceiling is 10, which ends a search-then-write turn mid-task. |
+| `tool_output_cap` | `16000` | Characters one tool result may add to the model context. `0` leaves results uncapped. |
+| `context_budget` | `0` | Send-side history ceiling in characters. `0` = off; a positive value arms mid-turn ageing for a small model window. |
+| `max_output_tokens` | *(unset → `16384`)* | Output-token ceiling for one response. Unset uses Trinno's 16384. |
 | `timeout_seconds` | `30` | Per-step timeout in seconds |
-| `temperature` | `0.7` | LLM temperature |
-| `max_tokens` | `4096` | Max tokens per LLM response |
-| `circuit_breaker_max_failures` | *(none)* | Failures before circuit breaker opens |
-| `circuit_breaker_cooldown_secs` | *(none)* | Cooldown period |
-| `rate_limit_capacity` | *(none)* | Token bucket capacity |
-| `rate_limit_window_secs` | *(none)* | Rate limit window size |
-| `rate_limit_max_retries` | *(none)* | Max rate-limit retries |
-| `rate_limit_retry_backoff_secs` | *(none)* | Backoff between retries |
-| `rate_limit_auto_wait` | *(none)* | Auto-wait on rate limit hit |
+
+`/context` prints the run shape in force (`steps · tool-output cap · context
+budget · output tokens`) together with the tool offer, so you can confirm a
+config change took effect without reading logs.
+
+The `circuit_breaker_*` and `rate_limit_*` keys are **not** read from
+`config.toml`; the worker applies its own resilience defaults (breaker after 5
+failures, 30 s cooldown, 120 requests/min, 3 rate-limit retries).
 
 #### `[context]` — Automatic context injection
 
@@ -425,7 +430,7 @@ Don't jump to patent drafting without completing prior phases — the agent need
 
 | Command | Effect |
 |---|---|
-| `/context` | Show the `<auto_context>` block injected into the last turn (sections, size, exact text). |
+| `/context` | Show the `<auto_context>` block injected into the last turn (sections, size, exact text), plus the live tool offer: how many tools are registered, how many the request actually advertises, which ones the engine withheld, and the run shape in force. |
 
 ---
 

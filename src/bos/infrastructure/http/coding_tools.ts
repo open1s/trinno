@@ -51,14 +51,37 @@ export function setOnBgStart(handler: BgStartHandler): void {
   onBgStart = handler;
 }
 
+/**
+ * A build or test log is read from both ends — the command that failed near the
+ * top, the assertion summary at the bottom — while the engine's tool-output cap
+ * keeps one end and drops the other. So the elision happens here, where the
+ * marker can say how much went missing and how to ask for less. Keeping the two
+ * halves inside ~11 000 characters leaves room for the exit code and the
+ * wrapper inside the engine's own 16 000-character cap.
+ */
+const BASH_HEAD_CHARS = 6_000;
+const BASH_TAIL_CHARS = 5_000;
+
+export function clipBashStream(text: string, headChars = BASH_HEAD_CHARS, tailChars = BASH_TAIL_CHARS): string {
+  if (text.length <= headChars + tailChars) return text;
+  const dropped = text.length - headChars - tailChars;
+  return (
+    text.slice(0, headChars) +
+    `\n… ${dropped} characters elided — re-run narrowed to see them (\`| tail -80\`, \`2>&1 | grep -i -m20 error\`, \`--reporter=dot\`) …\n` +
+    text.slice(text.length - tailChars)
+  );
+}
+
 export function createCodingTools(workspaceRoot: string, sandboxEnabled?: boolean) {
   const sandbox = new SandboxManager({ enabled: sandboxEnabled !== false, workspaceRoot });
-  // Cap each tool result to ~25K tokens to avoid exceeding LLM context window
+  // Safety valve for this tool's own result: the engine almost always cuts
+  // earlier (its tool_output_cap is 16 000 chars by default), which is why the
+  // description below promises pagination rather than a size.
   const MAX_TOOL_RESULT_CHARS = 100_000;
 
   const readFile = defineTool({
     name: 'read_file',
-    description: 'Read partial contents of a file with line numbers. Defaults to 200 lines (page). Use startLine/endLine to paginate through large files. Capped at ~25K tokens (100K chars) per read.',
+    description: 'Read part of a file with line numbers. Defaults to 200 lines per call; page a large file with startLine/endLine instead of asking for more. A page longer than the engine tool-output cap is cut before it reaches you, so read narrower ranges rather than re-requesting the same page.',
     parameters: z.object({
       filePath: z.string().describe('Path to the file (relative to workspace root)'),
       startLine: z.number().optional().describe('Starting line number (1-indexed, default: 1)'),
@@ -367,7 +390,7 @@ export function createCodingTools(workspaceRoot: string, sandboxEnabled?: boolea
 
   const bash = defineTool({
     name: 'bash',
-    description: 'Execute a shell command in the workspace directory. Returns stdout and stderr. Commands ending with "&" run in background (detached, killed on cancel). Supports cancellation.',
+    description: 'Execute a shell command in the workspace directory. Returns stdout, stderr and the exit code; a stream longer than ~11 000 characters keeps its head and its tail and marks how much was elided, so narrow the next run instead of repeating it. Commands ending with "&" run in background (detached, killed on cancel). Supports cancellation.',
     // .loose() keeps injected bookkeeping keys (e.g. __call_id__) in parsed args
     // while the model-facing schema only declares command/timeout.
     parameters: z.object({
@@ -427,7 +450,11 @@ export function createCodingTools(workspaceRoot: string, sandboxEnabled?: boolea
         if (result.signal === 'SIGTERM' || result.signal === 'SIGKILL') {
           return err('Command cancelled');
         }
-        return ok({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode });
+        return ok({
+          stdout: clipBashStream(result.stdout),
+          stderr: clipBashStream(result.stderr),
+          exitCode: result.exitCode,
+        });
       } catch (e: any) {
         return err(e.message);
       }

@@ -5,6 +5,69 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **`bash` keeps both ends of a long log.** The engine caps one tool result at
+  `tool_output_cap` (16 000 chars by default) and keeps one end, so a build or
+  test log lost exactly the half a coding turn needs — the command at the top or
+  the assertion summary at the bottom. The `bash` tool now clips each stream
+  itself: first 6 000 and last 5 000 characters, with a marker naming how many
+  characters were elided and how to narrow the re-run (`| tail -80`,
+  `2>&1 | grep -i -m20 error`, `--reporter=dot`). Both halves fit inside the
+  engine cap with room for the exit code, and a short stream comes back
+  untouched. `clipBashStream` is exported and pinned by two tests in
+  `typed-tools.test.ts`.
+- **`[agent]` limits now reach the engine, and `/context` shows them.** Until
+  now nothing read the `[agent]` block: `max_iterations = 100` was documented
+  but the agent ran on the engine's own 10-step ceiling, so a turn that had to
+  search, download and then write ended mid-task. The worker now merges
+  `[agent] max_iterations`, `tool_output_cap`, `context_budget` and
+  `max_output_tokens` over `DEFAULT_CHAT_RUN_SHAPE` (100 steps, 16 000-character
+  tool results, no send-side budget) and passes the result to
+  `AgentFactory.create()`, which forwards it to `withMaxSteps` /
+  `withToolOutputCap` / `withContextBudget` / `withMaxTokens`. Helper agents
+  (compaction, summariser, TRIZ assessor) pass none of it and keep the engine's
+  small ceilings. `/context` prints the run shape in force.
+- **`/context` reports the tool offer.** jsbos 4.1.36 rebuilds the advertised
+  tool array per request; ezbos 2.2.0 exposes the result as
+  `modelToolDefinitions()` / `withheldTools()`. `/context` now shows how many
+  tools are registered, how many the request advertises, which ones were
+  withheld (still callable by name) and which entries the engine adds itself
+  (`find_tool`), so a "the model says the tool is missing" report has an answer.
+
+### Changed
+- **Trinno now works in three modes, not just research.** `chat.methodology`
+  opens with a `## Work Modes` router — research, code, design — and each mode
+  states its loop, its artifact and the proof that ends it, so a code request is
+  no longer squeezed into the research phase pipeline. Two new sections carry the
+  rules that were missing: `## Coding` (read the file and every caller of a
+  symbol before editing, smallest sufficient change, file work through
+  `read_file`/`edit_file`/`apply_patch` rather than `sed -i`, find the repo's own
+  check in `package.json`/`Makefile`/CI and run the narrowest one that covers the
+  change, never weaken a test to go green, report files changed + check +
+  unverified) and `## Design` (constraints first, 2–3 options with the deciding
+  trade-off, one chosen spec with states and failure modes, a prototype rendered
+  and looked at, and a self-review that names the weakest point). The persona's
+  role line and method now name code and design beside research, and the output
+  contract puts each artifact where its mode lands it instead of always in a
+  numbered phase directory. Prompt budget moved to 12 000 chars for
+  `chat.methodology` and 2 800 for `chat.persona.fallback`; `PROMPT_VERSION` is
+  `2026-10-08.4`.
+- **The two chat prompts that ride every turn were rewritten around what the
+  engine actually does.** `chat.persona.fallback` now names the loop (target →
+  fetch → act → verify) and states the tool-offer reality: the request
+  advertises a subset of the registered tools, a missing one is still callable by
+  name and `find_tool` finds one the model cannot name — the prompt no longer
+  teaches "report the tool as missing". `chat.methodology` grew a generated
+  `## Run Budget (this turn)` block, a `## Tools` section with the real registered
+  names (`triz_matrix`, `papers_list_downloaded`, `spawn_agent`, `memory_store` —
+  the old text said `principles`/`download`/`search`, which no model can call), a
+  `## File Ops` section with the read-back and pagination rules, and the parallel
+  subagent route. Its stale "tool output is capped at 100K chars" claim is gone:
+  the numbers now come from the `[agent]` run shape in force, and the drift test
+  renders two different shapes to prove it.
+- **`@open1s/ezbos` 2.1.0 → 2.2.0** (jsbos 4.1.36). The adopted run-shape and
+  tool-offer APIs are pinned by `src/test/suite/tool-offer.test.ts`.
+
 ## [2.4.3] - 2026-12-06
 
 ### Fixed

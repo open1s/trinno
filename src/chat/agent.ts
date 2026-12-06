@@ -2,7 +2,7 @@ import * as childProcess from 'child_process';
 import * as nodePath from 'path';
 import { EventEmitter } from 'events';
 import type { ExtToWebViewMessage } from './messages';
-import { getChatConfig } from './settings';
+import { getAgentRunOptions, getChatConfig } from './settings';
 import { DEFAULT_TOOL_PERMISSIONS } from '../bos/infrastructure/config/toolPermissions';
 import { extractNotebookContext, insertCellAt, undoLastInsert } from './context';
 import { createModuleLogger } from '../bos/infrastructure/logging/logger';
@@ -456,6 +456,8 @@ export async function sendMessage(
     toolPermissions: config.tools?.permissions ?? DEFAULT_TOOL_PERMISSIONS,
     mcpServers: config.mcp?.servers ?? [],
     sandboxEnabled: config.sandbox?.enabled ?? true,
+    // `[agent]` run-shape limits; absent keys keep the worker's defaults.
+    agentOptions: getAgentRunOptions(config),
   };
 
   let dataBuffer = '';

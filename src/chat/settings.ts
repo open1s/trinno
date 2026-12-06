@@ -3,6 +3,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { ConfigLoader } from '@open1s/ezbos';
+import { parseAgentRunOptions, type AgentRunOptions } from '../bos/infrastructure/agent-run-options';
+
+export type { AgentRunOptions } from '../bos/infrastructure/agent-run-options';
 
 const TOML_PATH = path.join(os.homedir(), '.bos', 'conf', 'config.toml');
 
@@ -57,7 +60,10 @@ environment = "release"
 # reasoning_effort = "high"       # "low" | "medium" | "high" — thinking effort for reasoning-capable models
 
 [agent]
-max_iterations = 100
+max_iterations = 100                   # ReAct steps one chat/research run may take (1–1000)
+tool_output_cap = 16000                # max characters one tool result may add to the model context (0 = engine default)
+context_budget = 0                     # send-side history ceiling in characters; 0 = off (arms mid-turn ageing when set)
+# max_output_tokens = 8192             # output-token ceiling for one response; unset = Trinno default (16384)
 timeout_seconds = 30
 
 [context]
@@ -122,6 +128,17 @@ export function getChatConfig() {
   } catch {
     return {};
   }
+}
+
+/**
+ * Run-shape limits the worker hands to `AgentFactory.create()`.
+ *
+ * Only the keys `[agent]` actually sets are returned, so a config without the
+ * block leaves the worker's `DEFAULT_CHAT_RUN_SHAPE` in charge (100 steps,
+ * 16 000-character tool results, no send-side budget).
+ */
+export function getAgentRunOptions(config: any = getChatConfig()): AgentRunOptions {
+  return parseAgentRunOptions(config?.agent);
 }
 
 export function openConfig(): void {

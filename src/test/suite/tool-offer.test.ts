@@ -1,0 +1,117 @@
+import * as assert from 'assert';
+
+import { describeToolOffer, formatToolOffer } from '../../bos/infrastructure/ai/tool-offer.js';
+import { parseAgentRunOptions } from '../../bos/infrastructure/agent-run-options.js';
+
+describe('describeToolOffer', () => {
+  it('splits registered from advertised and reports what was withheld', () => {
+    // The jsbos 4.1.36 shape captured from a live agent: the registered array is
+    // complete, the advertised array is the per-request subset.
+    const offer = describeToolOffer({
+      toolDefinitions: () => [{ name: 'a', description: 'x' }, { name: 'b' }, { name: 'c' }],
+      modelToolDefinitions: () => [{ name: 'a' }, { name: 'c' }],
+      withheldTools: () => ['b'],
+    });
+    assert.deepStrictEqual(offer.registered, ['a', 'b', 'c']);
+    assert.deepStrictEqual(offer.advertised, ['a', 'c']);
+    assert.deepStrictEqual(offer.withheld, ['b']);
+    assert.deepStrictEqual(offer.hosted, []);
+    assert.ok(offer.advertisedBytes > 0);
+  });
+
+  it('reports engine-added entries separately instead of as Trinno tools', () => {
+    // Captured after `deferTool('probe2')` on a live 2.2.0 agent: the engine
+    // adds its own `find_tool` once the set is large.
+    const offer = describeToolOffer({
+      toolDefinitions: () => ['probe0', 'probe1', 'probe2', 'probe3'].map((name) => ({ name })),
+      modelToolDefinitions: () => ['find_tool', 'probe0', 'probe1', 'probe3'].map((name) => ({ name })),
+      withheldTools: () => ['probe2'],
+    });
+    assert.deepStrictEqual(offer.advertised, ['probe0', 'probe1', 'probe3']);
+    assert.deepStrictEqual(offer.hosted, ['find_tool']);
+    assert.deepStrictEqual(offer.withheld, ['probe2']);
+  });
+
+  it('derives withheld from the difference when the engine has no withheldTools()', () => {
+    // An older ezbos exposes only the two definition arrays.
+    const offer = describeToolOffer({
+      toolDefinitions: () => [{ name: 'a' }, { name: 'b' }],
+      modelToolDefinitions: () => [{ name: 'b' }],
+    });
+    assert.deepStrictEqual(offer.withheld, ['a']);
+  });
+
+  it('accepts a started agent whose accessors are plain data', () => {
+    const junk = ['not-an-object', { name: 7 }, { name: 'ok' }] as any;
+    const offer = describeToolOffer({ toolDefinitions: () => junk });
+    assert.deepStrictEqual(offer.registered, ['ok']);
+    assert.deepStrictEqual(offer.advertised, ['ok']);
+    assert.deepStrictEqual(offer.withheld, []);
+  });
+
+  it('survives an agent that throws or is missing', () => {
+    const throwing = describeToolOffer({
+      toolDefinitions: () => {
+        throw new Error('not started');
+      },
+    });
+    assert.deepStrictEqual(throwing.registered, []);
+    const missing = describeToolOffer(undefined);
+    assert.deepStrictEqual(missing.registered, []);
+    assert.deepStrictEqual(missing.withheld, []);
+  });
+
+  it('formats one line with the engine-added entries named', () => {
+    const line = formatToolOffer({
+      registered: ['a', 'b'],
+      advertised: ['a'],
+      hosted: ['find_tool'],
+      withheld: ['b'],
+      registeredBytes: 200,
+      advertisedBytes: 120,
+    });
+    assert.match(line, /2 registered/);
+    assert.match(line, /1 advertised/);
+    assert.match(line, /1 withheld/);
+    assert.match(line, /120 chars of schema/);
+    assert.match(line, /engine adds `find_tool`/);
+  });
+});
+
+describe('parseAgentRunOptions', () => {
+  it('forwards the keys [agent] sets', () => {
+    const options = parseAgentRunOptions({
+      max_iterations: 60, tool_output_cap: 4000, context_budget: 120_000,
+    });
+    assert.deepStrictEqual(options, { maxSteps: 60, toolOutputCap: 4000, contextBudget: 120_000 });
+  });
+
+  it('forwards nothing when the block is absent, leaving the worker defaults in charge', () => {
+    assert.deepStrictEqual(parseAgentRunOptions(undefined), {});
+    assert.deepStrictEqual(parseAgentRunOptions({}), {});
+  });
+
+  it('keeps 0 meaningful for the two ceilings that allow it', () => {
+    const options = parseAgentRunOptions({ max_iterations: 0, tool_output_cap: 0 });
+    // max_iterations = 0 would stop a run before its first step, so it reads as
+    // "not set" and Trinno's own 100-step default applies.
+    assert.strictEqual(options.maxSteps, undefined);
+    assert.strictEqual(options.toolOutputCap, 0);
+  });
+
+  it('clamps out-of-range values and ignores junk', () => {
+    const options = parseAgentRunOptions({
+      max_iterations: 999_999, tool_output_cap: -5, context_budget: 'nope',
+    });
+    assert.strictEqual(options.maxSteps, 1000);
+    assert.strictEqual(options.toolOutputCap, 0);
+    assert.strictEqual(options.contextBudget, undefined);
+  });
+
+  it('only overrides the output ceiling for a positive value', () => {
+    assert.strictEqual(parseAgentRunOptions({ max_output_tokens: 8192 }).maxTokens, 8192);
+    // 0 would cap every answer at nothing; it must read as "leave it alone".
+    assert.strictEqual(parseAgentRunOptions({ max_output_tokens: 0 }).maxTokens, undefined);
+    assert.strictEqual(parseAgentRunOptions({}).maxTokens, undefined);
+  });
+});
