@@ -37,7 +37,7 @@ export type ExtToWebViewMessage =
   | { type: 'token'; role: 'assistant'; tokenType: TokenType; text: string; args?: unknown; toolId?: string; promptTokens?: number; completionTokens?: number; totalTokens?: number; promptTokensDetails?: unknown }
   | { type: 'done'; messageId: string }
   | { type: 'error'; messageId: string; error: string }
-  | { type: 'welcome'; context: NotebookContext | null; personaName: string }
+  | { type: 'welcome'; context: NotebookContext | null; personaName: string; model?: string }
   | { type: 'streaming-start'; messageId: string }
   | { type: 'user-message'; message: ChatMessage }
   | { type: 'history-message'; message: ChatMessage }
@@ -89,6 +89,7 @@ export interface SessionInfo {
 }
 
 export type WebViewToExtMessage =
+  | { type: 'webview-ready' }
   | { type: 'userMessage'; text: string; attachments?: string[]; images?: ChatImage[] }
   | { type: 'cancel' }
   | { type: 'cancelTool'; toolName: string; toolId?: string }

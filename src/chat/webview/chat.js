@@ -589,6 +589,11 @@ function renderTodoBadges() {
     window.addEventListener('message', handleExtensionMessage);
     autoResize();
 
+    // The panel resolves the view and may post welcome / agents / models before
+    // this script has a listener registered (or while the view is still hidden);
+    // VS Code drops those messages. Announce readiness so the panel re-sends.
+    vscode.postMessage({ type: 'webview-ready' });
+
     messagesContainer.addEventListener('mouseup', handleCopyOnSelect);
     messagesContainer.addEventListener('click', handleReasoningToggle);
   }
@@ -1838,6 +1843,11 @@ function renderTodoBadges() {
         }
         if (msg.tokenUsage) {
           tokenUsage = msg.tokenUsage;
+        }
+        if (msg.model) {
+          selectedModel = msg.model;
+          modelLabel.textContent = selectedModel;
+          renderModelMenu();
         }
         updateStatusBar();
         showWelcome(msg.context);

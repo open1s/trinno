@@ -5,6 +5,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-06
+
+### Fixed
+- **Model picker offered only "Auto" and the footer said "No session".** The
+  panel posts its first state (welcome, agents, models) immediately after
+  assigning `webview.html`, and VS Code drops a `postMessage` the iframe cannot
+  receive yet instead of buffering it. Since 2.4.2 the extension activates on the
+  click that opens the view, so the webview is created cold and the burst lands
+  before `chat.js` registers its listener: the dropdown rendered its lone "Auto"
+  fallback while the extension had six `[llm.*]` entries loaded, and a hide/show
+  of the view appeared to repair it. The webview now announces
+  `webview-ready` once its listener is live and the panel re-sends state on it;
+  the welcome also carries the active model so the label survives a reload.
+
 ## [2.4.2] - 2026-12-06
 
 ### Fixed

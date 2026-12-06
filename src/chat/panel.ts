@@ -305,7 +305,17 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = getWebviewHtml(webviewView.webview);
 
     webviewView.webview.onDidReceiveMessage(
-      handleWebViewMessage,
+      (msg: WebViewToExtMessage) => {
+        // The webview asks for state once its message listener is live. Posts made
+        // straight after assigning `webview.html` are dropped when the iframe is not
+        // loaded yet (or the view is still hidden), which left the model picker and
+        // the session footer empty on a freshly opened view.
+        if (msg?.type === 'webview-ready') {
+          void this.sendWelcome();
+          return;
+        }
+        void handleWebViewMessage(msg as WebViewToExtMessage & { sessionId?: string; sessionAction?: string });
+      },
       undefined,
       this.context.subscriptions
     );
@@ -376,6 +386,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       type: 'welcome',
       context: getWelcomeContext().context,
       personaName: getChatConfig().persona?.name ?? 'Research Assistant',
+      model: selectedModelConfig?.name ?? 'Auto',
       slashCommands: allSlashCommands,
       sessionId: currentSession.id,
       sessionTitle: currentSession.title,
