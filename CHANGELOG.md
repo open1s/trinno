@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-06
+
+### Fixed
+- **Trinno activated in every VS Code window.** `activationEvents` still listed
+  the `*` catch-all, so the whole extension (worker spawn, agent host, config
+  load) ran on startup before the window finished opening, even in projects that
+  never touch Trinno. `*` is gone; the declared reasons remain — the Trinno
+  commands, the Jupyter notebook event, and `onStartupFinished` for the agent
+  host and the service prompt — so the sidebar, chat participant, chat session
+  and Agents-window registration still come up, just without holding up startup.
+
 ## [2.4.1] - 2026-12-06
 
 ### Fixed
