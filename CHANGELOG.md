@@ -5,6 +5,63 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-06
+
+### Fixed
+- **Trinno missing from the VS Code Agents window.** The agent host lived only
+  in the extension host, so the entry Trinno wrote into `chat.remoteAgentHosts`
+  resolved only while a Trinno window happened to be open: opening the Agents
+  window first showed nothing, and the client retried a port nobody listened on.
+  - `trinno-chat.agentHost.installService` now registers a launchd/systemd
+    **login service** that runs `dist/.../ahp/standalone.js` through the stable
+    `~/.bos/agent-host/standalone.js` launcher, so the host answers the Agents
+    window with no editor window open.
+  - Activation asks once per version for that service (`promptAgentHostService`)
+    instead of leaving it to a command nobody runs, and skips the prompt when a
+    service is already installed.
+  - `resolveNodeBinary` proves a candidate binary by loading the host's own
+    dependency graph before writing a unit file, so the VS Code binary (which
+    cannot load the native bindings) is never installed as the service runner.
+
+### Added
+- Tests for the service definition and node resolution
+  (`src/test/suite/ahp-service.test.ts`, 12 cases), wired into `npm run test:tools`.
+
+## [2.4.0] - 2026-12-06
+
+### Added
+- **Trinno as an AHP agent host**, so the Agents window can list and drive it
+  instead of only the extension's own sidebar.
+  - `src/bos/infrastructure/ahp/` implements the Agent Host Protocol: a JSON-RPC
+    model (`protocol.ts`), the channel store and reducers (`store.ts`), the host
+    itself (`host.ts`), and a loopback WebSocket transport (`websocket.ts`).
+  - The address is published three ways, best first: the official
+    `vscode.chat.registerRemoteAgentHost` API (needs `--enable-proposed-api`),
+    the `chat.remoteAgentHosts` setting that *Add Remote Agent Host…* writes, or
+    manual copy of the URL. `trinno.agentHost.registration` selects one.
+  - The server binds `127.0.0.1` on port 8737 (next free port if taken) and
+    requires a per-install token, created once and stored in `globalState`.
+    The token is accepted from a `?tkn=` query parameter — the name the chat
+    client appends — as well as `Authorization`, subprotocol or `?token=`.
+  - Turns reuse the existing worker transport (`createTrinnoRunner`), so the
+    Agents window gets the same tools, skills and `/` commands as the panel.
+  - `Agent Host: Show Address & Clients` reports the URL, live client count and
+    registration mode, and copies `ws://…?tkn=…` to the clipboard.
+  - `Agent Host: Add Trinno to the Agents Window` writes the entry into the user
+    `settings.json` by text (`settings-entry.ts`, JSONC-preserving) because the
+    Agents window — a separate workbench whose extension host loads only
+    built-in extensions in 1.149 — never activates an installed extension, and
+    a plain window has no `chat.remoteAgentHosts` setting registered, so
+    `WorkspaceConfiguration.update` cannot write it. It confirms first, keeps
+    other hosts' entries, and removes only Trinno's.
+  - `ahp-settings.test.ts` covers that edit: insert, refresh in place, remove,
+    other entries untouched, comments and trailing commas preserved, and a
+    malformed file left alone.
+- `ahp-websocket.test.ts` covers the transport end to end: token rejection,
+  `?tkn=` acceptance, a streamed turn from `createSession` to `turnComplete`,
+  and rejection of an action on an unknown channel.
+
+
 ## [2.3.0] - 2026-12-06
 
 ### Added

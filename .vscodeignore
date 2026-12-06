@@ -21,3 +21,9 @@ CLAUDE.md
 CONTEXT.md
 .yarnrc.yml
 .scratch/**
+.bsh/**
+.bsh-run/**
+.bsh-spill/**
+*.vsix
+.ahp-verify/**
+.trinno-verify/**

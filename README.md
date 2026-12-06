@@ -87,15 +87,46 @@ That is the whole loop: **discover → analyse → assess → reference → draf
 
 ## Trinno as a VS Code Agent
 
-Trinno is not only a sidebar panel. The extension declares a `trinno` chat
-session, so VS Code lists **Trinno Research Assist** in the **Agents window**
-and in the agent picker next to Copilot, Claude and Codex — same worker, same
-tools, same skills, same slash commands, same safety rules.
+Trinno is not only a sidebar panel. It runs the same agent behind three
+surfaces, with the same worker, tools, skills, slash commands and safety rules.
 
 | Surface | How to start | Best for |
 |---|---|---|
 | Sidebar panel | Activity bar icon, `Cmd/Ctrl+Shift+C` | Full webview: SVG charts, approval cards, `@file` references, session management |
-| Agents window / chat | `@trinno <question>` in chat, or open the Agents window and pick Trinno | Tabbed multi-session agent work beside your editor; `/` commands appear in the input |
+| Chat / agent picker | `@trinno <question>` in the chat pane | Asking Trinno something without leaving the editor |
+| Agents window | Once: accept **Install login service** when Trinno asks (or run `Trinno: Agent Host: Install Login Service`), then reopen the Agents window and pick Trinno | Tabbed multi-session agent work beside your editor |
+
+### Why the Agents window needs one extra click
+
+The Agents window is a separate workbench with its own extension host, and in
+VS Code 1.149 that host loads **only built-in extensions** — an extension you
+install from a VSIX never activates there, so it cannot register itself. What
+the window does read is a list of agents reachable over its own protocol (AHP).
+So Trinno:
+
+1. listens on `127.0.0.1:8737` as an AHP agent host (token-protected, loopback
+   only), and
+2. adds itself to `chat.remoteAgentHosts` in your user `settings.json`, the same
+   list **Add Remote Agent Host…** writes — which is what the command above
+   does, with a confirmation before it touches the file.
+
+The window dials that address on start and Trinno shows up as an agent. If you
+prefer the manual route: `Agent Host: Show Address & Clients` copies
+`ws://127.0.0.1:8737?tkn=…`, and you paste it into **Add Remote Agent Host…**.
+Running a VS Code build that allows the proposed API
+(`--enable-proposed-api open1s.trinno-research`) Trinno registers itself instead
+and there is nothing to add at all.
+
+**The host has to outlive the editor window.** An address served from inside the
+extension host stops answering the moment the last Trinno window closes, and the
+Agents window then lists a host it cannot dial. So Trinno asks once, on first
+activation, to install a **login service** — a launchd agent on macOS, a systemd
+user unit on Linux — that runs `~/.bos/agent-host/standalone.js` in the
+background, repointed at the running extension version on every activation.
+
+Remove it any time with `Trinno: Agent Host: Uninstall Login Service`. While the
+service is installed it owns the address, and a window does not bind a second
+port or rewrite the entry.
 
 - **One thread, one context.** A chat thread keeps a single worker session (the
   id is derived from the thread's first message), so follow-up turns continue the
@@ -387,7 +418,7 @@ npm run compile             # build to dist/
 npm run watch               # incremental build (tsc -watch)
 npm run lint                # eslint src/chat/*.ts
 npm run test:pipeline       # fast pipeline tests (no VS Code, no LLM)
-npm run test:tools          # tool contract + ARIZ + cancel/background + prompt drift + auto-context + agent stream tests (203, no VS Code)
+npm run test:tools          # tool contract + ARIZ + cancel/background + prompt drift + auto-context + agent stream + AHP tests (231, no VS Code)
 npm run test:agent-notify   # unit tests for subagent notification pipeline
 npm run test:undo           # E2E undo verification (spawns worker + real jj repo)
 npm run test:token          # per-message token cost linearity (real API call)
@@ -427,6 +458,7 @@ src/
 - [docs/prompts.md](docs/prompts.md) — the prompt system and its adherence tiers
 - [docs/ariz.md](docs/ariz.md) — the ARIZ-85C engine
 - [docs/persona.md](docs/persona.md) — personas
+- [docs/ahp-minimal-server.md](docs/ahp-minimal-server.md) — the Agent Host Protocol surface the Agents window needs, plus how a server gets listed
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 
 ## License

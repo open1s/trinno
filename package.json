@@ -2,7 +2,7 @@
   "name": "trinno-research",
   "displayName": "Trinno Research Assist",
   "description": "Research assistant with AI-powered capabilities for academic research, patent analysis, and innovation support.",
-  "version": "2.3.0",
+  "version": "2.4.1",
   "publisher": "Open1s",
   "license": "MIT",
   "repository": {
@@ -24,15 +24,24 @@
   "engines": {
     "vscode": "^1.120.0"
   },
+  "enabledApiProposals": [
+    "remoteAgentHost"
+  ],
   "categories": [
     "Other",
     "AI"
   ],
   "activationEvents": [
+    "*",
     "onNotebook:jupyter-notebook",
     "onCommand:trinno-chat.open",
     "onCommand:trinno-chat.undoInsert",
-    "onCommand:trinno-chat.clearHistory"
+    "onCommand:trinno-chat.clearHistory",
+    "onStartupFinished",
+    "onCommand:trinno-chat.agentHost.status",
+    "onCommand:trinno-chat.agentHost.connect",
+    "onCommand:trinno-chat.agentHost.installService",
+    "onCommand:trinno-chat.agentHost.uninstallService"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -155,6 +164,26 @@
         "command": "trinno-chat.sendFile",
         "title": "Send File to Trinno Chat",
         "category": "Trinno Chat"
+      },
+      {
+        "command": "trinno-chat.agentHost.connect",
+        "title": "Agent Host: Add Trinno to the Agents Window",
+        "category": "Trinno Chat"
+      },
+      {
+        "command": "trinno-chat.agentHost.status",
+        "title": "Agent Host: Show Address & Clients",
+        "category": "Trinno Chat"
+      },
+      {
+        "command": "trinno-chat.agentHost.installService",
+        "title": "Agent Host: Install Login Service (reachable without an open window)",
+        "category": "Trinno Chat"
+      },
+      {
+        "command": "trinno-chat.agentHost.uninstallService",
+        "title": "Agent Host: Remove Login Service",
+        "category": "Trinno Chat"
       }
     ],
     "menus": {
@@ -216,7 +245,44 @@
         "mac": "cmd+shift+c",
         "when": "editorTextFocus || !editorTextFocus"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Trinno",
+      "properties": {
+        "trinno.agentHost.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Listen on loopback as an AHP agent host so the VS Code Agents window can list and drive Trinno."
+        },
+        "trinno.agentHost.port": {
+          "type": "number",
+          "default": 8737,
+          "markdownDescription": "Preferred port for the agent host. If it is taken, the next free port is used."
+        },
+        "trinno.agentHost.registration": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "api",
+            "settings",
+            "manual"
+          ],
+          "default": "auto",
+          "enumDescriptions": [
+            "Use vscode.chat.registerRemoteAgentHost when the build allows it, else the chat.remoteAgentHosts setting.",
+            "Only the proposed API (needs --enable-proposed-api).",
+            "Only write chat.remoteAgentHosts.",
+            "Publish nothing; use \"Agent Host: Show Address & Clients\" to copy the URL manually."
+          ],
+          "markdownDescription": "How Trinno tells the workbench where its agent host listens."
+        },
+        "trinno.agentHost.nodePath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Full path to the Node.js binary the login service runs (`Agent Host: Install Login Service`). Empty means Trinno picks one that can load its dependencies."
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
@@ -228,7 +294,7 @@
     "test": "node ./dist/test/runTest.js",
     "test:pipeline": "npx --yes mocha --ui bdd --timeout 30000 \"dist/test/suite/publication-trends-year-extraction.test.js\"",
     "test:background": "npx --yes mocha --ui bdd --timeout 30000 \"dist/test/suite/background-e2e.test.js\"",
-    "test:tools": "TRINNO_LOG_DIR=/tmp/trinno-logs npx --yes mocha --ui bdd --timeout 30000 --exit \"dist/test/suite/typed-tools.test.js\" \"dist/test/suite/worker-error-payload.test.js\" \"dist/test/suite/ariz.test.js\" \"dist/test/suite/tool-cancel.test.js\" \"dist/test/suite/background-e2e.test.js\" \"dist/test/suite/contradiction-matrix.test.js\" \"dist/test/suite/prompt-contract.test.js\" \"dist/test/suite/cancel-target.test.js\" \"dist/test/suite/chat-image.test.js\" \"dist/test/suite/streaming-lock.test.js\" \"dist/test/suite/triz-insight.test.js\" \"dist/test/suite/tool-result-token.test.js\" \"dist/test/suite/compaction.test.js\" \"dist/test/suite/model-route.test.js\" \"dist/test/suite/search-reliability.test.js\" \"dist/test/suite/contradiction-dedup.test.js\" \"dist/test/suite/ai-degraded.test.js\" \"dist/test/suite/slash-search.test.js\" \"dist/test/suite/auto-context.test.js\" \"dist/test/suite/worker-single-spawn.test.js\" \"dist/test/suite/agent-stream.test.js\"",
+    "test:tools": "TRINNO_LOG_DIR=/tmp/trinno-logs npx --yes mocha --ui bdd --timeout 30000 --exit \"dist/test/suite/typed-tools.test.js\" \"dist/test/suite/worker-error-payload.test.js\" \"dist/test/suite/ariz.test.js\" \"dist/test/suite/tool-cancel.test.js\" \"dist/test/suite/background-e2e.test.js\" \"dist/test/suite/contradiction-matrix.test.js\" \"dist/test/suite/prompt-contract.test.js\" \"dist/test/suite/cancel-target.test.js\" \"dist/test/suite/chat-image.test.js\" \"dist/test/suite/streaming-lock.test.js\" \"dist/test/suite/triz-insight.test.js\" \"dist/test/suite/tool-result-token.test.js\" \"dist/test/suite/compaction.test.js\" \"dist/test/suite/model-route.test.js\" \"dist/test/suite/search-reliability.test.js\" \"dist/test/suite/contradiction-dedup.test.js\" \"dist/test/suite/ai-degraded.test.js\" \"dist/test/suite/slash-search.test.js\" \"dist/test/suite/auto-context.test.js\" \"dist/test/suite/worker-single-spawn.test.js\" \"dist/test/suite/ahp-websocket.test.js\" \"dist/test/suite/ahp-settings.test.js\" \"dist/test/suite/ahp-service.test.js\" \"dist/test/suite/agent-stream.test.js\"",
     "lint": "eslint src/chat/*.ts",
     "cold-start": "bash scripts/verify-cold-start.sh"
   },
@@ -238,6 +304,7 @@
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.0.0",
     "@types/vscode": "^1.120.0",
+    "@types/ws": "^8.18.2",
     "@vscode/test-electron": "^3.1.0",
     "eslint": "^10.5.0",
     "glob": "^13.0.6",
@@ -258,6 +325,7 @@
     "pino": "^10.3.1",
     "toml": "^4.3.0",
     "undici": "^8.5.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.5"
   },
   "packageManager": "yarn@4.13.0+sha512.5c20ba010c99815433e5c8453112165e673f1c7948d8d2b267f4b5e52097538658388ebc9f9580656d9b75c5cc996f990f611f99304a2197d4c56d21eea370e7"

@@ -87,14 +87,30 @@
 
 ## 作为 VS Code 智能体使用 Trinno
 
-Trinno 不只是一个侧边栏面板。扩展声明了 `trinno` 聊天会话类型，因此 VS Code 会在
-**Agents 窗口**与智能体选择器中把 **Trinno Research Assist** 列在 Copilot、Claude、
-Codex 旁边 —— 同一个 worker、同一套工具、技能、斜杠命令与安全规则。
+Trinno 不只是一个侧边栏面板。同一个 worker、同一套工具、技能、斜杠命令与安全规则，
+可以从三个入口驱动它。
 
 | 入口 | 怎么打开 | 适合场景 |
 |---|---|---|
 | 侧边栏面板 | 活动栏图标，`Cmd/Ctrl+Shift+C` | 完整 webview：SVG 图表、审批卡片、`@文件` 引用、会话管理 |
-| Agents 窗口 / 聊天 | 聊天中输入 `@trinno <问题>`，或在 Agents 窗口选择 Trinno | 可与编辑器并排的多会话智能体工作；输入框可用 `/` 命令 |
+| 聊天 / 智能体选择器 | 聊天中输入 `@trinno <问题>` | 不离开编辑器就问一句 |
+| Agents 窗口 | 只需一次：`Trinno: Agent Host: Add Trinno to the Agents Window`；之后重开 Agents 窗口选中 Trinno | 可与编辑器并排的多会话智能体工作 |
+
+### Agents 窗口为什么需要多点一次
+
+Agents 窗口是一套独立的 workbench，有自己的扩展宿主；在 VS Code 1.149 中该宿主
+**只加载内置扩展** —— 从 VSIX 安装的扩展在那儿永远不会激活，也就无法自我注册。它真正读取的，
+是一份「可经其自有协议（AHP）连通的智能体」清单。所以 Trinno 做两件事：
+
+1. 在 `127.0.0.1:8737` 上扮演 AHP agent host（带令牌校验、仅监听回环地址）；
+2. 把自己写进用户 `settings.json` 的 `chat.remoteAgentHosts` —— 与 **Add Remote Agent Host…**
+   写入的是同一个列表。上面那条命令做的就是这件事，动文件前会先确认。
+
+窗口启动时会连上该地址，Trinno 便作为一个智能体出现。想手动：`Agent Host: Show Address & Clients`
+会复制 `ws://127.0.0.1:8737?tkn=…`，粘进 **Add Remote Agent Host…** 即可。若你的 VS Code
+允许 proposed API（`--enable-proposed-api open1s.trinno-research`），Trinno 会自行注册，无需任何额外操作。
+
+注册只需一次、不是每个会话一次：条目会持久保存，宿主随扩展一起启动。
 
 - **一线程一上下文。** 一个聊天线程对应一个 worker 会话（会话 id 由该线程首条消息派生），
   后续追问延续同一段对话，不同线程互不干扰。
@@ -380,7 +396,7 @@ npm run compile             # 构建到 dist/
 npm run watch               # 增量构建（tsc -watch）
 npm run lint                # eslint src/chat/*.ts
 npm run test:pipeline       # 快速管线测试（无 VS Code、无 LLM）
-npm run test:tools          # 工具契约 + ARIZ + 取消/后台 + 提示词漂移 + 自动上下文 + 智能体流测试（203 项，无 VS Code）
+npm run test:tools          # 工具契约 + ARIZ + 取消/后台 + 提示词漂移 + 自动上下文 + 智能体流 + AHP 测试（218 项，无 VS Code）
 npm run test:agent-notify   # 子智能体通知管线单元测试
 npm run test:undo           # 撤销端到端验证（启动 worker + 真实 jj 仓库）
 npm run test:token          # 每条消息 token 成本线性度（真实 API 调用）
@@ -420,6 +436,7 @@ src/
 - [docs/prompts.md](docs/prompts.md) —— 提示词系统与遵循度分层
 - [docs/ariz.md](docs/ariz.md) —— ARIZ-85C 引擎
 - [docs/persona.md](docs/persona.md) —— 人格系统
+- [docs/ahp-minimal-server.md](docs/ahp-minimal-server.md) —— Agents 窗口所需的 AHP 协议面，以及服务端如何被列入清单
 - [CHANGELOG.md](CHANGELOG.md) —— 版本说明
 
 ## 许可证

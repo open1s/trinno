@@ -37,3 +37,6 @@ yarn-error.log*
 *.typ.pdf
 temp_*.typ
 *.vsix
+.ahp-verify/
+.trinno-verify/
+.ahp-probe/
