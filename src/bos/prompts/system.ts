@@ -70,7 +70,12 @@ export interface RunBudget {
 }
 
 /** Mirrors DEFAULT_CHAT_RUN_SHAPE; worker.ts passes the effective values. */
-const DEFAULT_RUN_BUDGET: RunBudget = { maxSteps: 100, toolOutputCap: 16_000, contextBudget: 0 };
+const DEFAULT_RUN_BUDGET: RunBudget = {
+  maxSteps: 100,
+  toolOutputCap: 16_000,
+  contextBudget: 0,
+  maxTokens: 16_384,
+};
 
 /**
  * The budget block is generated, never hand-written: a prompt that claims a cap

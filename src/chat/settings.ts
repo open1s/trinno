@@ -61,8 +61,8 @@ environment = "release"
 
 [agent]
 max_iterations = 100                   # ReAct steps one chat/research run may take (1–1000)
-tool_output_cap = 16000                # max characters one tool result may add to the model context (0 = engine default)
-context_budget = 0                     # send-side history ceiling in characters; 0 = off (arms mid-turn ageing when set)
+tool_output_cap = 16000                # max characters one tool result may add to the model context
+context_budget = 0                     # send-side history ceiling in tokens; 0 = off (arms mid-turn ageing when set)
 # max_output_tokens = 8192             # output-token ceiling for one response; unset = Trinno default (16384)
 timeout_seconds = 30
 

@@ -3,7 +3,7 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.4.4] - 2026-12-10
 
 ### Added
 - **`bash` keeps both ends of a long log.** The engine caps one tool result at
@@ -22,17 +22,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   search, download and then write ended mid-task. The worker now merges
   `[agent] max_iterations`, `tool_output_cap`, `context_budget` and
   `max_output_tokens` over `DEFAULT_CHAT_RUN_SHAPE` (100 steps, 16 000-character
-  tool results, no send-side budget) and passes the result to
-  `AgentFactory.create()`, which forwards it to `withMaxSteps` /
+  tool results, no send-side budget, 16 384 output tokens) and passes the result
+  to `AgentFactory.create()`, which forwards it to `withMaxSteps` /
   `withToolOutputCap` / `withContextBudget` / `withMaxTokens`. Helper agents
-  (compaction, summariser, TRIZ assessor) pass none of it and keep the engine's
-  small ceilings. `/context` prints the run shape in force.
+  (compaction, summariser, TRIZ assessor) get none of the three new limits and
+  keep the engine's own ceilings. The answer ceiling is now part of the shape
+  rather than an implicit factory default, so the number the prompt and
+  `/context` state is the number the engine receives. `/context` prints the run
+  shape in force. Two readings are deliberate: `context_budget` counts tokens
+  (ezbos's `withContextBudget` unit, `0` = off) and `tool_output_cap = 0` reads
+  as unset rather than being forwarded, because ezbos documents no meaning for a
+  0 cap and Trinno's 16 000 must not silently become "keep nothing".
 - **`/context` reports the tool offer.** jsbos 4.1.36 rebuilds the advertised
   tool array per request; ezbos 2.2.0 exposes the result as
   `modelToolDefinitions()` / `withheldTools()`. `/context` now shows how many
   tools are registered, how many the request advertises, which ones were
   withheld (still callable by name) and which entries the engine adds itself
   (`find_tool`), so a "the model says the tool is missing" report has an answer.
+  Pinned by `src/test/suite/tool-offer.test.ts`, which `npm run test:tools` and
+  the VS Code suite now both run.
 
 ### Changed
 - **Trinno now works in three modes, not just research.** `chat.methodology`

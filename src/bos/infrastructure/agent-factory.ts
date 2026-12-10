@@ -45,9 +45,16 @@ export interface AgentConfig {
   maxSteps?: number;
   /** Ceiling on the text one tool result may add to the model context (`withToolOutputCap`). */
   toolOutputCap?: number;
-  /** Send-side history ceiling that arms jsbos 4.1.36 ageing (`withContextBudget`); 0 disables. */
+  /** Send-side history ceiling in tokens that arms jsbos 4.1.36 ageing (`withContextBudget`); 0 disables. */
   contextBudget?: number;
 }
+
+/**
+ * Output tokens one chat answer may produce. The engine stops a response at
+ * 4096, which truncates a paper section or a long document mid-sentence;
+ * Trinno raises it and lets `[agent] max_output_tokens` change it.
+ */
+export const DEFAULT_CHAT_MAX_TOKENS = 16_384;
 
 /**
  * Run-shape limits Trinno gives the chat/research agent.
@@ -59,25 +66,24 @@ export interface AgentConfig {
  * raises the ceiling to what `[agent] max_iterations` has always documented and
  * caps one tool result at 16 000 characters.
  *
+ * `maxTokens` sits here rather than staying implicit so the number the prompt
+ * and `/context` state is the number `buildAgent` sends — an answer ceiling the
+ * model is told about but `withMaxTokens` never receives would be fiction.
+ *
  * `contextBudget` stays 0 (off) on purpose: arming it also arms jsbos 4.1.36's
  * mid-turn compaction, and history rewriting stays `/compact`'s job. Set
  * `[agent] context_budget` to a token count to opt in for a small model window.
  */
 export type AgentRunShape = Required<
   Pick<AgentConfig, 'maxSteps' | 'toolOutputCap' | 'contextBudget'>
-> & Pick<AgentConfig, 'maxTokens'>;
+> &
+  Required<Pick<AgentConfig, 'maxTokens'>>;
 export const DEFAULT_CHAT_RUN_SHAPE: AgentRunShape = {
   maxSteps: 100,
   toolOutputCap: 16_000,
   contextBudget: 0,
+  maxTokens: DEFAULT_CHAT_MAX_TOKENS,
 };
-
-/**
- * Output tokens one chat answer may produce. The engine stops a response at
- * 4096, which truncates a paper section or a long document mid-sentence;
- * Trinno raises it and lets `[agent] max_output_tokens` change it.
- */
-export const DEFAULT_CHAT_MAX_TOKENS = 16_384;
 
 export interface ResilienceConfig {
   circuitBreakerMaxFailures?: number;
@@ -398,7 +404,7 @@ class AgentFactory {
     if (typeof config.maxSteps === 'number' && config.maxSteps > 0) {
       builder = builder.withMaxSteps(Math.trunc(config.maxSteps));
     }
-    if (typeof config.toolOutputCap === 'number' && config.toolOutputCap >= 0) {
+    if (typeof config.toolOutputCap === 'number' && config.toolOutputCap > 0) {
       builder = builder.withToolOutputCap(Math.trunc(config.toolOutputCap));
     }
     if (typeof config.contextBudget === 'number' && config.contextBudget >= 0) {

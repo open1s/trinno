@@ -22,7 +22,7 @@ function toolOfferSection(): string[] {
   if (runShape) {
     lines.push(
       `Run shape: ${runShape.maxSteps ?? '?'} steps · ${runShape.toolOutputCap ?? '?'}-char tool results · ` +
-        `context budget ${runShape.contextBudget ? `${runShape.contextBudget} chars` : 'off'} · ` +
+        `context budget ${runShape.contextBudget ? `${runShape.contextBudget} tokens` : 'off'} · ` +
         `output ${runShape.maxTokens ?? DEFAULT_CHAT_MAX_TOKENS} tokens`,
     );
   }

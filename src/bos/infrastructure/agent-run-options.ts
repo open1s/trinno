@@ -11,7 +11,7 @@ export interface AgentRunOptions {
   maxSteps?: number;
   /** Characters one tool result may add to the model context. */
   toolOutputCap?: number;
-  /** Send-side history ceiling; 0 disables ageing and mid-turn compaction. */
+  /** Send-side history ceiling in tokens; 0 disables ageing and mid-turn compaction. */
   contextBudget?: number;
   /** Output-token ceiling for one model response; unset keeps the engine's. */
   maxTokens?: number;
@@ -32,7 +32,12 @@ interface LimitRule {
  */
 const RULES: LimitRule[] = [
   { option: 'maxSteps', key: 'max_iterations', min: 1, max: 1000 },
-  { option: 'toolOutputCap', key: 'tool_output_cap', min: 0, max: 1_000_000 },
+  // 0 is not forwarded to `withToolOutputCap`: ezbos documents no meaning for it
+  // there, so a hand-edited 0 would either cap every result at nothing or drop
+  // the cap the config block is meant to set. It reads as "not set" instead, and
+  // Trinno's own 16 000-character cap stays in force.
+  { option: 'toolOutputCap', key: 'tool_output_cap', min: 1, max: 1_000_000 },
+  // 0 is meaningful here: ezbos documents 0 as "ageing off".
   { option: 'contextBudget', key: 'context_budget', min: 0, max: 4_000_000 },
   // Unset keeps the engine's 4096; only a positive value overrides it, because
   // 0 means "engine default" to nobody and would cap every answer at nothing.

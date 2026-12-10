@@ -92,11 +92,13 @@ code:
 - **Adopted in 2.2.0** (see `src/bos/infrastructure/agent-run-options.ts`):
   `withMaxSteps`, `withToolOutputCap`, `withContextBudget`. The engine stops a
   run after 10 ReAct steps and caps nothing per tool result, which ends a
-  research turn mid-task and lets one paper dump crowd out the rest of the run;
-  `AgentFactory` now applies `DEFAULT_CHAT_RUN_SHAPE` (100 / 16 000 / budget off)
-  unless the caller passes its own, so helper agents (compaction, summariser,
-  TRIZ assessor) keep the engine's small ceilings. `[agent] max_iterations`,
-  `tool_output_cap`, `context_budget` and `max_output_tokens` feed it. Pinned by
+  research turn mid-task and lets one paper dump crowd out the rest of the run.
+  `worker.ts` merges `[agent] max_iterations`, `tool_output_cap`,
+  `context_budget` and `max_output_tokens` over `DEFAULT_CHAT_RUN_SHAPE`
+  (100 steps / 16 000 chars / budget off / 16 384 output tokens) and passes the
+  result to `AgentFactory.create()`, which applies exactly the keys it is given —
+  a caller that passes none (compaction, summariser, TRIZ assessor) keeps the
+  engine's own ceilings for all three. Pinned by
   `src/test/suite/tool-offer.test.ts`.
 - **Tool offer is readable.** `Agent.modelToolDefinitions()` /
   `withheldTools()` expose the per-request array jsbos 4.1.36 rebuilds, so

@@ -301,7 +301,7 @@ api_key = "<存入 secrets>"
 [agent]
 max_iterations = 100          # 单轮运行可用的 ReAct 步数
 tool_output_cap = 16000       # 单个工具结果可进入上下文的字符上限
-context_budget = 0            # 发送侧历史上限；0 表示关闭
+context_budget = 0            # 发送侧历史上限（token）；0 表示关闭
 # max_output_tokens = 16384   # 单次响应的输出 token 上限
 timeout_seconds = 30
 

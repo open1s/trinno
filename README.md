@@ -323,7 +323,7 @@ api_key = "<stored in secrets>"
 [agent]
 max_iterations = 100          # ReAct steps one run may take
 tool_output_cap = 16000       # chars one tool result may add to the context
-context_budget = 0            # send-side history ceiling; 0 = off
+context_budget = 0            # send-side history ceiling in tokens; 0 = off
 # max_output_tokens = 16384   # output-token ceiling per response
 timeout_seconds = 30
 

@@ -2,6 +2,7 @@ import * as assert from 'assert';
 
 import { describeToolOffer, formatToolOffer } from '../../bos/infrastructure/ai/tool-offer.js';
 import { parseAgentRunOptions } from '../../bos/infrastructure/agent-run-options.js';
+import { DEFAULT_CHAT_MAX_TOKENS, DEFAULT_CHAT_RUN_SHAPE } from '../../bos/infrastructure/agent-factory.js';
 
 describe('describeToolOffer', () => {
   it('splits registered from advertised and reports what was withheld', () => {
@@ -91,12 +92,17 @@ describe('parseAgentRunOptions', () => {
     assert.deepStrictEqual(parseAgentRunOptions({}), {});
   });
 
-  it('keeps 0 meaningful for the two ceilings that allow it', () => {
+  it('reads 0 as "not set" for the ceilings where 0 has no documented meaning', () => {
     const options = parseAgentRunOptions({ max_iterations: 0, tool_output_cap: 0 });
-    // max_iterations = 0 would stop a run before its first step, so it reads as
-    // "not set" and Trinno's own 100-step default applies.
+    // max_iterations = 0 would stop a run before its first step, and ezbos
+    // documents no meaning for a 0 tool-output cap, so both read as "not set"
+    // and Trinno's own defaults (100 steps, 16 000 chars) stay in force.
     assert.strictEqual(options.maxSteps, undefined);
-    assert.strictEqual(options.toolOutputCap, 0);
+    assert.strictEqual(options.toolOutputCap, undefined);
+  });
+
+  it('keeps 0 for the ceiling ezbos documents as "off"', () => {
+    assert.strictEqual(parseAgentRunOptions({ context_budget: 0 }).contextBudget, 0);
   });
 
   it('clamps out-of-range values and ignores junk', () => {
@@ -104,7 +110,7 @@ describe('parseAgentRunOptions', () => {
       max_iterations: 999_999, tool_output_cap: -5, context_budget: 'nope',
     });
     assert.strictEqual(options.maxSteps, 1000);
-    assert.strictEqual(options.toolOutputCap, 0);
+    assert.strictEqual(options.toolOutputCap, undefined);
     assert.strictEqual(options.contextBudget, undefined);
   });
 
@@ -113,5 +119,19 @@ describe('parseAgentRunOptions', () => {
     // 0 would cap every answer at nothing; it must read as "leave it alone".
     assert.strictEqual(parseAgentRunOptions({ max_output_tokens: 0 }).maxTokens, undefined);
     assert.strictEqual(parseAgentRunOptions({}).maxTokens, undefined);
+  });
+});
+
+describe('DEFAULT_CHAT_RUN_SHAPE', () => {
+  it('carries the answer ceiling the factory actually sends', () => {
+    // The prompt and `/context` state these numbers, so the shape the worker
+    // spreads must already hold the effective value rather than leaving the
+    // ceiling implicit while `buildAgent` fills in 16 384.
+    assert.strictEqual(DEFAULT_CHAT_RUN_SHAPE.maxTokens, DEFAULT_CHAT_MAX_TOKENS);
+    const effective = { ...DEFAULT_CHAT_RUN_SHAPE, ...parseAgentRunOptions({}) };
+    assert.strictEqual(effective.maxTokens, DEFAULT_CHAT_MAX_TOKENS);
+    assert.strictEqual(effective.maxSteps, 100);
+    assert.strictEqual(effective.toolOutputCap, 16_000);
+    assert.strictEqual(effective.contextBudget, 0);
   });
 });

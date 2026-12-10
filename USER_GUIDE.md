@@ -234,8 +234,8 @@ you leave out keeps the default shown; a key you set overrides it.
 | Key | Default | Description |
 |---|---|---|
 | `max_iterations` | `100` | ReAct steps one run may take (range 1–1000). The engine's own ceiling is 10, which ends a search-then-write turn mid-task. |
-| `tool_output_cap` | `16000` | Characters one tool result may add to the model context. `0` leaves results uncapped. |
-| `context_budget` | `0` | Send-side history ceiling in characters. `0` = off; a positive value arms mid-turn ageing for a small model window. |
+| `tool_output_cap` | `16000` | Characters one tool result may add to the model context. `0` reads as unset, so Trinno's 16000 stays in force; raise the number instead of uncapping it. |
+| `context_budget` | `0` | Send-side history ceiling in tokens. `0` = off; a positive value arms mid-turn ageing for a small model window. |
 | `max_output_tokens` | *(unset → `16384`)* | Output-token ceiling for one response. Unset uses Trinno's 16384. |
 | `timeout_seconds` | `30` | Per-step timeout in seconds |
 
