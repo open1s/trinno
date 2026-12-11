@@ -160,6 +160,9 @@
     segments: [],
     segmentKind: null,
     dirtyTextSeg: null,
+    // The tool section the last card went into. Cleared whenever a new block
+    // opens, so a later card starts a fresh section below it.
+    toolsSectionEl: null,
     tools: [],
     toolLog: [],
   };
@@ -1901,6 +1904,7 @@ function renderTodoBadges() {
         messageState.segments = [];
         messageState.segmentKind = null;
         messageState.dirtyTextSeg = null;
+        messageState.toolsSectionEl = null;
         messageState.tools = [];
         messageState.toolLog = [];
         scrollToBottom();
@@ -2231,6 +2235,41 @@ function renderTodoBadges() {
     return `<div class="message-content">${formatContent(seg.text)}</div>`;
   }
 
+  /**
+   * Stored blocks with their tool cards in place: a marker takes its call out of
+   * the message's list, so the card renders between the blocks written either
+   * side of it. Calls without a marker — sessions recorded before markers
+   * existed — keep the old layout, one log after every block.
+   */
+  function renderHistoryBlocks(message) {
+    const calls = Array.isArray(message.toolCalls) ? message.toolCalls.slice() : [];
+    const take = (seg) => {
+      const idx = calls.findIndex(c =>
+        seg.toolId ? c.id === seg.toolId : c.name === seg.text
+      );
+      return idx < 0 ? null : calls.splice(idx, 1)[0];
+    };
+    const segments = messageSegments(message);
+    const blocks = [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg.kind !== 'tool') {
+        blocks.push(renderSegment(seg));
+        continue;
+      }
+      const group = [];
+      while (i < segments.length && segments[i].kind === 'tool') {
+        const call = take(segments[i]);
+        if (call) group.push(call);
+        i++;
+      }
+      i--;
+      if (group.length > 0) blocks.push(renderToolLog(group));
+    }
+    if (calls.length > 0) blocks.push(renderToolLog(calls));
+    return blocks.join('');
+  }
+
   function appendHistoryMessage(message) {
     clearWelcome();
     const el = document.createElement('div');
@@ -2239,11 +2278,7 @@ function renderTodoBadges() {
     if (message.role === 'user') {
       el.innerHTML = `<div class="message-content">${formatContent(message.content)}</div>`;
     } else {
-      const blocks = messageSegments(message).map(renderSegment).join('');
-      el.innerHTML = `
-        ${blocks}
-        ${message.toolCalls && message.toolCalls.length > 0 ? renderToolLog(message.toolCalls) : ''}
-      `;
+      el.innerHTML = renderHistoryBlocks(message);
     }
     messagesContainer.appendChild(el);
     
@@ -2371,8 +2406,9 @@ function renderTodoBadges() {
    * the end of the message, so the transcript reads in production order.
    */
   function streamBlock(kind) {
-    if (messageState.segmentKind === kind && messageState.segments.length > 0) {
-      return messageState.segments[messageState.segments.length - 1];
+    const last = messageState.segments[messageState.segments.length - 1];
+    if (messageState.segmentKind === kind && last && last.kind === kind) {
+      return last;
     }
     // Close out the block being left: a queued frame belongs to it, not to the
     // block about to open.
@@ -2382,6 +2418,9 @@ function renderTodoBadges() {
     const seg = { kind, text: '', el };
     messageState.segments.push(seg);
     messageState.segmentKind = kind;
+    // The card section left above belongs before this block: a card arriving now
+    // starts a new section at the end.
+    messageState.toolsSectionEl = null;
     if (kind === 'reasoning') {
       currentReasoningContentEl = el.querySelector('.reasoning-content');
       messageState.reasoningVisible = true;
@@ -2424,6 +2463,22 @@ function renderTodoBadges() {
     scrollToBottom();
   }
 
+  /**
+   * Mark a tool call's position in the turn. The marker closes the block being
+   * written, so the card sits between what came before the call and what the
+   * model writes after it. A call announced twice (name, then args) marks once.
+   */
+  function recordToolMarker(toolId, name) {
+    const last = messageState.segments[messageState.segments.length - 1];
+    if (last && last.kind === 'tool' && (toolId ? last.toolId === toolId : last.text === name)) {
+      return;
+    }
+    flushDirtyText();
+    messageState.segments.push({ kind: 'tool', text: name, toolId: toolId || undefined, el: null });
+    messageState.segmentKind = 'tool';
+    messageState.toolsSectionEl = null;
+  }
+
   /** Last rendered writing block of a message element, if it has one. */
   function lastTextBlockEl(msgEl) {
     if (!msgEl) return null;
@@ -2453,6 +2508,7 @@ function renderTodoBadges() {
     messageState.segments = [];
     messageState.segmentKind = null;
     messageState.dirtyTextSeg = null;
+    messageState.toolsSectionEl = null;
     currentContentEl = null;
     currentReasoningContentEl = null;
 
@@ -2518,6 +2574,10 @@ function renderTodoBadges() {
       case 'ToolCall':
         const toolName = text.trim();
         if (!toolName) break;
+
+        // The card the call raises belongs at this point of the turn, not above
+        // text the model already wrote, and not below what it writes next.
+        recordToolMarker(msgToolId, toolName);
 
         let existingTool = msgToolId
           ? messageState.tools.find(t => t.id === msgToolId)
@@ -2812,13 +2872,14 @@ function renderTodoBadges() {
 
     if (!currentMessageEl) return;
 
-    let toolsSection = currentMessageEl.querySelector('.tool-section');
-    if (!toolsSection) {
+    // A card belongs where the turn reached it: reuse the section opened since
+    // the last block, else start a new one below the blocks already rendered.
+    let toolsSection = messageState.toolsSectionEl;
+    if (!toolsSection || !currentMessageEl.contains(toolsSection)) {
       toolsSection = document.createElement('div');
       toolsSection.className = 'tool-section';
-      // Tool cards belong where the turn reached them: after the blocks already
-      // rendered, so a card never jumps above text the model wrote earlier.
       currentMessageEl.appendChild(toolsSection);
+      messageState.toolsSectionEl = toolsSection;
     }
 
     window.__lastApprovalArgs = args;
@@ -3063,6 +3124,7 @@ window.__denyTool = function(id) {
     messageState.segments = [];
     messageState.segmentKind = null;
     messageState.dirtyTextSeg = null;
+    messageState.toolsSectionEl = null;
     currentMessageEl = null;
     currentContentEl = null;
     currentReasoningContentEl = null;

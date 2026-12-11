@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
 import type { ChatImage } from '../bos/chat_image.js';
-import { recordSegment as recordSegmentIn, type MessageSegment } from './segments.js';
+import { recordSegment as recordSegmentIn, recordToolSegment as recordToolSegmentIn, type MessageSegment } from './segments.js';
 
 export type { MessageSegment, MessageSegmentKind } from './segments.js';
 
@@ -161,10 +161,23 @@ export function createAssistantMessage(): ChatMessage {
 
 /**
  * Record a streamed token in the message's ordered block list, so the webview
- * can interleave thinking and content in the order the model produced them.
+ * can interleave thinking and content in the order the model produced them. The
+ * flat strings stay authoritative for everything that reads the turn as text
+ * (context price, compaction, persistence), so they are appended here too.
  */
 export function recordSegment(msg: ChatMessage, kind: MessageSegment['kind'], text: string): void {
-  msg.segments = recordSegmentIn(msg.segments ?? [], kind, text);
+  if (!text) return;
+  if (kind === 'reasoning') msg.reasoning += text;
+  else if (kind === 'text') msg.content += text;
+  msg.segments = recordSegmentIn(msg.segments ?? [], kind as 'reasoning' | 'text', text);
+}
+
+/**
+ * Mark a tool call's position in the turn, so history renders its card where the
+ * model reached it rather than after every block of the message.
+ */
+export function recordToolCall(msg: ChatMessage, toolId: string, name: string): void {
+  msg.segments = recordToolSegmentIn(msg.segments ?? [], toolId ?? '', name || 'tool');
 }
 
 export interface ChatHistory {

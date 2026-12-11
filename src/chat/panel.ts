@@ -11,7 +11,7 @@ const webviewLog = log.child({ module: 'webview' }, { level: 'debug' });
 import { agentEvents, AgentEvent, sendMessage, cancelGeneration, undoLastAiInsert, initializeAgent, getWelcomeContext, sendToolApproval, sendCompactRequest, sendSlashRequest, requestMcpStatus, requestLspStatus, requestTodoStatus, sendSetWorkspaceRoot, sendClearSession, sendCompactResult, sendRecoverSession, setLastWorkspaceRoot, cancelTool, setApprovalUiCallback, type ApprovalCallback } from './agent';
 import type { ExtToWebViewMessage, WebViewToExtMessage, ChatMessage, FileEntry, QueuedMessage, QueueItemStatus } from './messages';
 import { setApprovalUiVisibilityProbe } from './agent';
-import { createUserMessage, createAssistantMessage, recordSegment } from './messages';
+import { createUserMessage, createAssistantMessage, recordSegment, recordToolCall } from './messages';
 import { parseWriteIntent, slugifyPatentTitle } from './write_paper';
 import { extractNotebookContext, insertCellAt, extractEditorSelection, extractNotebookCellSelection, extractWholeFile, extractWholeNotebook } from './context';
 import { resolveCommandFileReference } from './fileReferences';
@@ -2116,6 +2116,7 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
               },
             } as any);
           } else if (tokenMsg.tokenType === 'ToolCall') {
+            recordToolCall(currentStreamingMsg, tokenMsg.toolId ?? '', tokenMsg.text);
             (currentStreamingMsg.toolCalls as any[]).push({ name: tokenMsg.text, status: 'running', result: '', id: tokenMsg.toolId, ...(tokenMsg.args !== undefined ? { args: tokenMsg.args } : {}) });
           } else if (tokenMsg.tokenType === 'ToolResult') {
             const lastTool = [...(currentStreamingMsg.toolCalls as any[])].reverse().find(t => t.status === 'running');
