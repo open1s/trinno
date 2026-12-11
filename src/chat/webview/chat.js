@@ -38,6 +38,8 @@
   let turnPopListEl = null;
   let turnPopRows = [];
   let turnPopTimer = null;
+  // The pending settle of a wheel scroll inside the list, which snaps it to rows.
+  let turnListSnapTimer = null;
   // Where the pointer sits on the rail — the flyout centres on that height — and
   // the one frame of repositioning queued by a move.
   let turnPopAnchorY = null;
@@ -2238,6 +2240,10 @@ function renderTodoBadges() {
   const TURN_LABEL_CHARS = 70;
   const TURN_ROW_CHARS = 160;
   const TURN_POP_WIDTH = 280;
+  /** How tall the list may grow before it scrolls, whatever room it sits in. */
+  const TURN_POP_LIST_MAX = 320;
+  /** The space between two rows, as the list's own `gap` sets it. */
+  const TURN_ROW_GAP = 2;
 
   /** Any message as one line, for labels and the flyout. */
   function flattenTurnText(value, max) {
@@ -2298,8 +2304,15 @@ function renderTodoBadges() {
     dot.type = 'button';
     dot.className = 'turn-dot';
     dot.setAttribute('aria-label', `Turn ${index + 1} of ${total}: ${turn.label}`);
-    dot.title = turn.label;
+    // No `title` here: the browser's own tooltip lands on top of the flyout the
+    // tick has just opened, a second grey card over the rows. The name of the
+    // turn is already the row the flyout shows.
     dot.addEventListener('click', () => jumpToTurn(turn.el));
+    // The list belongs to the tick, not to the rail around it: the gutter is
+    // blank between ticks, and a pointer crossing that space asks for nothing.
+    node.addEventListener('mouseenter', (event) => showTurnPop(event));
+    node.addEventListener('mousemove', followPointerOnRail);
+    node.addEventListener('mouseleave', scheduleHideTurnPop);
     node.appendChild(dot);
   }
 
@@ -2459,6 +2472,10 @@ function renderTodoBadges() {
     turnPopListEl = document.createElement('div');
     turnPopListEl.className = 'turn-nav-pop-list';
     pop.appendChild(turnPopListEl);
+    // A wheel or a drag stops the list wherever the reader let go, which is often
+    // halfway through a row: the row at the edge then reads as cut text. Once the
+    // scroll settles, the list takes the nearest row boundary.
+    turnPopListEl.addEventListener('scroll', scheduleTurnListSnap);
     app.appendChild(pop);
     turnPopEl = pop;
     return pop;
@@ -2478,7 +2495,8 @@ function renderTodoBadges() {
       row.className = 'turn-nav-pop-row';
       row.dataset.turn = String(i);
       row.textContent = turn.row;
-      row.title = turn.row;
+      // The row reads its own request, so no `title`: the native tooltip would
+      // paint a second card over the list the reader is scanning.
       row.setAttribute('aria-label', `Go to turn ${i + 1} of ${total}: ${turn.label}`);
       row.addEventListener('click', () => jumpToTurn(turn.el, true));
       turnPopListEl.appendChild(row);
@@ -2522,6 +2540,37 @@ function renderTodoBadges() {
   }
 
   /**
+   * How far one row stands above the next, its gap included. Sizing and
+   * scrolling the list in whole rows is what keeps the text readable: a card that
+   * ends mid-row slices the line of the request the reader was about to read.
+   */
+  function turnRowPitch() {
+    const first = turnPopRows[0];
+    if (!first) return 0;
+    const rect = (el) => (typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null);
+    const box = rect(first);
+    const height = box ? box.height : first.offsetHeight || 0;
+    const second = turnPopRows[1];
+    if (second) {
+      const next = rect(second);
+      if (box && next) {
+        const step = next.top - box.top;
+        if (step > 0) return step;
+      }
+    }
+    return height > 0 ? height + TURN_ROW_GAP : 0;
+  }
+
+  /** The tallest list of whole rows that fits in `room` pixels. */
+  function fitTurnList(room) {
+    const cap = Math.max(0, room);
+    const pitch = turnRowPitch();
+    if (pitch <= 0) return cap;
+    const rows = Math.floor((cap + TURN_ROW_GAP) / pitch);
+    return rows > 0 ? rows * pitch - TURN_ROW_GAP : cap;
+  }
+
+  /**
    * Beside the rail and centred on the height the pointer is at, kept inside the
    * panel so a narrow sidebar still shows it. The list opens level with the tick
    * under the cursor rather than at the top of the rail, which on a long
@@ -2532,27 +2581,34 @@ function renderTodoBadges() {
     if (!turnPopEl || !turnNavEl || !app) return;
     const box = app.getBoundingClientRect();
     const rail = turnNavEl.getBoundingClientRect();
+    const transcript = messagesContainer.getBoundingClientRect();
     const width = turnPopEl.offsetWidth || TURN_POP_WIDTH;
     const boxWidth = box.width || TURN_POP_WIDTH;
-    const boxHeight = box.height || 0;
     const left = Math.max(0, Math.min(rail.right - box.left + 2, boxWidth - width - 4));
     const anchor = turnPopAnchorY === null || turnPopAnchorY === undefined
       ? activeTickCenterY()
       : turnPopAnchorY;
-    // Measure the whole list, not what the clamp of the previous place let
-    // through, so the centre is the middle of the flyout the reader will see.
+    // Measure the list as it will be drawn — capped, so a long conversation is a
+    // card that scrolls instead of a curtain over the whole transcript.
     turnPopEl.style.maxHeight = '';
-    if (turnPopListEl) turnPopListEl.style.maxHeight = '';
+    if (turnPopListEl) turnPopListEl.style.maxHeight = fitTurnList(TURN_POP_LIST_MAX) + 'px';
     const height = turnPopEl.offsetHeight || 0;
+    // The flyout belongs to the transcript: it follows the pointer down the rail
+    // but stops at the box the messages live in, so a pointer near the foot of
+    // the rail never pulls rows down over the composer below it.
+    const floor = Math.max(0, transcript.top - box.top);
+    const ceiling = Math.max(floor, transcript.bottom - box.top - height);
     const top = anchor === null
-      ? Math.max(0, Math.min(rail.top - box.top, boxHeight - height - 4))
-      : Math.max(0, Math.min(anchor - box.top - height / 2, boxHeight - height - 4));
-    // The flyout never reaches past the panel: a short sidebar scrolls its rows.
-    const room = Math.max(120, boxHeight - top - 4);
+      ? Math.max(floor, Math.min(rail.top - box.top, ceiling))
+      : Math.max(floor, Math.min(anchor - box.top - height / 2, ceiling));
+    // The flyout never reaches past the transcript: a short sidebar scrolls its rows.
+    const room = Math.max(0, transcript.bottom - box.top - top - 4);
     turnPopEl.style.left = left + 'px';
     turnPopEl.style.top = top + 'px';
     turnPopEl.style.maxHeight = room + 'px';
-    if (turnPopListEl) turnPopListEl.style.maxHeight = Math.max(96, room - 10) + 'px';
+    if (turnPopListEl) {
+      turnPopListEl.style.maxHeight = fitTurnList(Math.min(TURN_POP_LIST_MAX, room - 10)) + 'px';
+    }
   }
 
   /** The flyout follows the pointer down the rail, centre to centre. */
@@ -2569,16 +2625,43 @@ function renderTodoBadges() {
     });
   }
 
-  /** Keep the lit row inside a flyout that had to start scrolling. */
+  /**
+   * The nearest row boundary, once a scroll has settled. Chained scroll events
+   * keep pushing the snap back, so a wheel gesture lands whole at its end.
+   */
+  function scheduleTurnListSnap() {
+    if (turnListSnapTimer !== null) clearTimeout(turnListSnapTimer);
+    turnListSnapTimer = setTimeout(() => {
+      turnListSnapTimer = null;
+      const list = turnPopListEl;
+      const pitch = turnRowPitch();
+      if (!list || pitch <= 0) return;
+      if (!(list.scrollHeight > list.clientHeight)) return;
+      const furthest = Math.max(0, list.scrollHeight - list.clientHeight);
+      const snapped = Math.min(Math.round(list.scrollTop / pitch) * pitch, furthest);
+      if (snapped !== list.scrollTop) list.scrollTop = snapped;
+    }, 90);
+  }
+
+  /**
+   * Keep the lit row inside a flyout that had to start scrolling. The scroll stops
+   * on a row boundary, so the first and last row of the card are whole: a list
+   * that stops between two rows shows the top one cut through its text.
+   */
   function revealActiveTurnRow() {
-    const row = turnPopRows[turnNavActive];
-    if (!turnPopListEl || !row) return;
-    if (!(turnPopListEl.scrollHeight > turnPopListEl.clientHeight)) return;
-    const list = turnPopListEl.getBoundingClientRect();
-    const box = row.getBoundingClientRect();
-    const slack = 4;
-    if (box.top < list.top + slack) turnPopListEl.scrollTop -= (list.top + slack) - box.top;
-    else if (box.bottom > list.bottom - slack) turnPopListEl.scrollTop += box.bottom - (list.bottom - slack);
+    const list = turnPopListEl;
+    if (!list || !turnPopRows[turnNavActive]) return;
+    if (!(list.scrollHeight > list.clientHeight)) return;
+    const pitch = turnRowPitch();
+    if (pitch <= 0) return;
+    const start = turnNavActive * pitch;
+    const end = start + pitch;
+    let top = Math.floor(list.scrollTop / pitch) * pitch;
+    if (start < top) top = start;
+    else if (end > top + list.clientHeight) top = end - list.clientHeight;
+    const furthest = Math.max(0, list.scrollHeight - list.clientHeight);
+    const snapped = Math.min(Math.max(0, Math.floor(top / pitch) * pitch), furthest);
+    if (snapped !== list.scrollTop) list.scrollTop = snapped;
   }
 
   function cancelHideTurnPop() {
@@ -2608,13 +2691,12 @@ function renderTodoBadges() {
     turnPopEl.classList.remove('visible');
   }
 
-  // The whole rail answers the pointer, the way the overview rail in VS Code's
-  // chat does: hover or focus anywhere on it and the list of turns opens, with
-  // the list centred on the height the pointer is at.
+  // The pointer opens the list from a tick (see drawTurnDot), because the rail
+  // itself is a tall gutter of empty space and opening the list from it dropped
+  // a card under a pointer that had not asked for one. The keyboard still uses
+  // the rail end to end: tabbing into a tick is what opens the list for a
+  // reader who is not pointing.
   if (turnNavEl) {
-    turnNavEl.addEventListener('mouseenter', (event) => showTurnPop(event));
-    turnNavEl.addEventListener('mousemove', followPointerOnRail);
-    turnNavEl.addEventListener('mouseleave', scheduleHideTurnPop);
     turnNavEl.addEventListener('focusin', showTurnPop);
     turnNavEl.addEventListener('focusout', scheduleHideTurnPop);
     turnNavEl.addEventListener('keydown', (event) => {

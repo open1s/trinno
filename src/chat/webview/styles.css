@@ -111,8 +111,8 @@ body {
 
 /* Turn navigation: one tick per turn down the left gutter of the transcript,
    the way VS Code's chat lists its requests. chat.js positions the rail (#app is
-   its containing block) and lights the tick of the turn in view; hovering the
-   rail opens the flyout that lists every request. */
+   its containing block) and lights the tick of the turn in view; hovering a
+   tick opens the flyout that lists every request. */
 
 .turn-nav {
   position: absolute;
@@ -262,6 +262,10 @@ body {
   display: block;
   width: 100%;
   box-sizing: border-box;
+  /* A column flex list shrinks its items to fit its cap: twenty turns would be
+     twenty rows of 14px, each one slicing its own line of text in half, with
+     nothing left over to scroll. A row keeps its height; the list scrolls. */
+  flex: 0 0 auto;
   text-align: left;
   padding: 6px 9px;
   border: none;
@@ -270,7 +274,10 @@ body {
   color: var(--fg);
   font: inherit;
   font-size: 12px;
-  line-height: 1.45;
+  /* Whole-pixel rows (18 + 12 of padding = 30, plus the 2px gap): the list is
+     sized and scrolled in whole rows, and a fractional row would leave a sliver
+     of the next request showing under the last one. */
+  line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

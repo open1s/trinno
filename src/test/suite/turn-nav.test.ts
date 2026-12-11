@@ -160,8 +160,12 @@ interface Harness {
   nodes(): FakeElement[];
   /** Every tick on the rail, in turn order: one per turn. */
   dots(): FakeElement[];
+  /** The row a tick sits in: the pointer opens the flyout only from one of these. */
+  tick(index?: number): FakeElement | undefined;
   activeDot(): number;
   pop(): FakeElement | undefined;
+  /** The scrolling list inside the flyout, whose height the room decides. */
+  popList(): FakeElement | undefined;
   /** The rows of the flyout: one per turn, in transcript order. */
   rows(): FakeElement[];
   rowTexts(): string[];
@@ -169,7 +173,7 @@ interface Harness {
 }
 
 /** Boot the webview file against fake elements and a 600px-tall transcript. */
-function boot(): Harness {
+function boot(options: { transcriptHeight?: number } = {}): Harness {
   FakeElement.active = null;
   const byId = new Map<string, FakeElement>();
   const element = (id: string): FakeElement => {
@@ -182,8 +186,12 @@ function boot(): Harness {
     return el;
   };
 
+  // The panel is the transcript plus the composer under it: the flyout belongs to
+  // the transcript, so a 600px transcript leaves a 200px composer below it.
+  const transcriptHeight = options.transcriptHeight ?? 600;
+
   const app = element('app');
-  app.layoutHeight = 800;
+  app.layoutHeight = transcriptHeight + 200;
   // The flyout has a real box in the browser: give it one, so the panel can
   // centre the list on the pointer and clamp it to the room it has left.
   app.onAppend = (child) => {
@@ -197,8 +205,8 @@ function boot(): Harness {
   rail.style['display'] = 'none';
 
   const list = element('messages');
-  list.clientHeight = 600;
-  list.layoutHeight = 600;
+  list.clientHeight = transcriptHeight;
+  list.layoutHeight = transcriptHeight;
 
   const userMessages: FakeElement[] = [];
   // Every appended block is 400px tall; the transcript grows as blocks land.
@@ -216,7 +224,7 @@ function boot(): Harness {
   };
 
   // The transcript's own box does not move when its content scrolls.
-  list.getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600, left: 0, right: 400 });
+  list.getBoundingClientRect = () => ({ top: 0, bottom: transcriptHeight, height: transcriptHeight, left: 0, right: 400 });
 
   const body = new FakeElement('body');
   const frames: Array<() => void> = [];
@@ -278,10 +286,17 @@ function boot(): Harness {
     dots() {
       return this.nodes().flatMap(node => node.children.slice());
     },
+    tick(index = 0) {
+      return this.nodes()[index];
+    },
     activeDot() {
       return this.dots().findIndex(dot => dot.classList.contains('active'));
     },
     pop: () => app.children.find(child => child.classList.contains('turn-nav-pop')),
+    popList() {
+      const pop = app.children.find(child => child.classList.contains('turn-nav-pop'));
+      return pop?.children.find(child => child.classList.contains('turn-nav-pop-list'));
+    },
     rows() {
       const pop = app.children.find(child => child.classList.contains('turn-nav-pop'));
       const list = pop?.children.find(child => child.classList.contains('turn-nav-pop-list'));
@@ -334,9 +349,9 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send({ type: 'history-message', message: { role: 'assistant', content: 'the second answer' } });
     chat.send(userTurn('third question'));
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     const pop = chat.pop();
-    assert.ok(pop, 'hovering the rail opens the flyout');
+    assert.ok(pop, 'hovering a tick opens the flyout');
     assert.ok(pop.classList.contains('visible'));
     assert.deepStrictEqual(
       chat.rowTexts(),
@@ -345,9 +360,30 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     );
     assert.strictEqual(chat.activeRow(), 2, 'the turn in view is the lit row');
 
-    chat.rail.dispatch('mouseleave');
+    chat.tick(0)?.dispatch('mouseleave');
     await new Promise(resolve => setTimeout(resolve, 250));
     assert.ok(!chat.pop()?.classList.contains('visible'), 'the flyout closes once the pointer has left');
+  });
+
+  it('opens the flyout from a tick, not from the blank rail around it', async () => {
+    const chat = boot();
+    chat.send(userTurn('first question'));
+    chat.send(userTurn('second question'));
+
+    // The gutter is mostly empty: the space between ticks, and the space below
+    // the last one, belongs to no request. A pointer crossing it must not drop
+    // the whole list of turns onto the transcript.
+    chat.rail.dispatch('mouseenter', { clientY: 400 });
+    chat.rail.dispatch('mousemove', { clientY: 420 });
+    chat.flush();
+    assert.ok(!chat.pop()?.classList.contains('visible'), 'the blank rail opens nothing');
+
+    chat.tick(1)?.dispatch('mouseenter', { clientY: 400 });
+    assert.ok(chat.pop()?.classList.contains('visible'), 'the tick under the pointer opens it');
+
+    chat.tick(1)?.dispatch('mouseleave');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.ok(!chat.pop()?.classList.contains('visible'), 'and walking off that tick closes it again');
   });
 
   it('keeps the flyout open while the pointer is on it, so a row can be clicked', async () => {
@@ -355,10 +391,10 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send(userTurn('install rust and cargo'));
     chat.send(userTurn('second question'));
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     const pop = chat.pop();
     assert.ok(pop);
-    chat.rail.dispatch('mouseleave');
+    chat.tick(0)?.dispatch('mouseleave');
     pop.dispatch('mouseenter');
     await new Promise(resolve => setTimeout(resolve, 250));
     assert.ok(pop.classList.contains('visible'), 'the flyout survives the trip from the rail onto it');
@@ -381,7 +417,7 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     assert.strictEqual(chat.dots().length, 2, 'answer blocks never reach the rail');
     assert.strictEqual(chat.nodes()[1]?.children.length, 1, 'the turn still carries one tick');
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     assert.deepStrictEqual(chat.rowTexts(), ['install rust and cargo', 'run the build again']);
   });
 
@@ -390,7 +426,7 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send(userTurn('Are you referring to the earlier plan?\n\n- one\n- two'));
     chat.send(userTurn('second question'));
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     const row = chat.rowTexts()[0] ?? '';
     assert.ok(row.startsWith('Are you referring to the earlier plan?'), row);
     assert.strictEqual(row.includes('\n'), false, 'a row is one line, not the whole request');
@@ -402,7 +438,7 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send(userTurn('second question'));
     const [first, second] = chat.userMessages;
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     assert.strictEqual(chat.rows().length, 2);
     chat.rows()[0]?.dispatch('click');
     chat.flush();
@@ -420,7 +456,7 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send(userTurn('second question'));
     const [first] = chat.userMessages;
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     const row = chat.rows()[0];
     assert.ok(row);
     // A clicked button is the focused element, which keeps a merely-hovered
@@ -438,13 +474,13 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send(userTurn('first question'));
     chat.send(userTurn('second question'));
 
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     const row = chat.rows()[0];
     assert.ok(row);
     row.focus();
-    // Walking the pointer off the rail must not yank the list away from a
+    // Walking the pointer off the tick must not yank the list away from a
     // keyboard reader who is tabbing through it.
-    chat.rail.dispatch('mouseleave');
+    chat.tick(0)?.dispatch('mouseleave');
     await new Promise(resolve => setTimeout(resolve, 250));
     assert.ok(chat.pop()?.classList.contains('visible'), 'a focused row keeps the list up');
   });
@@ -454,9 +490,9 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     chat.send(userTurn('first question'));
     chat.send(userTurn('second question'));
 
-    chat.rail.dispatch('mouseenter');
-    chat.rail.dispatch('mouseleave');
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseleave');
+    chat.tick(0)?.dispatch('mouseenter');
     assert.strictEqual(
       chat.app.children.filter(child => child.classList.contains('turn-nav-pop')).length,
       1,
@@ -488,7 +524,7 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     const chat = boot();
     chat.send(userTurn('first question'));
     chat.send(userTurn('second question'));
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     assert.strictEqual(chat.activeRow(), 1);
 
     chat.list.scrollTop = 0;
@@ -528,7 +564,7 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     const chat = boot();
     chat.send(userTurn('first question'));
     chat.send(userTurn('second question'));
-    chat.rail.dispatch('mouseenter');
+    chat.tick(0)?.dispatch('mouseenter');
     assert.strictEqual(chat.rows().length, 2);
 
     chat.send({ type: 'clearHistory' });
@@ -538,25 +574,63 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
     assert.ok(!chat.pop()?.classList.contains('visible'), 'the list of the old session goes with it');
   });
 
-  it('centres the flyout on the height the pointer is at on the rail', () => {
+  it('centres the flyout on the height of the tick the pointer is on', () => {
     const chat = boot();
     chat.send(userTurn('first question'));
     chat.send(userTurn('second question'));
 
-    chat.rail.dispatch('mouseenter', { clientY: 300 });
+    chat.tick(0)?.dispatch('mouseenter', { clientY: 300 });
     const pop = chat.pop();
     assert.ok(pop);
     // The panel starts at the top of the page and the flyout measures 240px.
     assert.strictEqual(pop.style['top'], '180px', 'the middle of the flyout sits on the pointer');
+    assert.strictEqual(pop.style['maxHeight'], '416px', 'the room below it inside the transcript');
+    assert.strictEqual(chat.popList()?.style['maxHeight'], '320px', 'a long list keeps to its own cap');
 
-    chat.rail.dispatch('mousemove', { clientY: 500 });
+    chat.tick(0)?.dispatch('mousemove', { clientY: 460 });
     chat.flush();
-    assert.strictEqual(pop.style['top'], '380px', 'the list follows the pointer down the rail');
+    assert.strictEqual(pop.style['top'], '340px', 'the list follows the pointer down the rail');
 
-    chat.rail.dispatch('mousemove', { clientY: 9999 });
+    chat.tick(0)?.dispatch('mousemove', { clientY: 9999 });
     chat.flush();
-    assert.strictEqual(pop.style['top'], '556px', 'near the foot of the panel the flyout stops at its edge');
-    assert.strictEqual(pop.style['maxHeight'], '240px', 'it keeps to the room left below it');
+    assert.strictEqual(pop.style['top'], '360px', 'near the foot of the transcript the flyout stops at its edge');
+    assert.strictEqual(pop.style['maxHeight'], '236px', 'it keeps to the room left below it');
+    assert.strictEqual(chat.popList()?.style['maxHeight'], '226px', 'and the rows scroll in what is left');
+  });
+
+  it('keeps the flyout inside the transcript, so its rows never land on the composer', () => {
+    // A short panel: the flyout is taller than the whole transcript.
+    const chat = boot({ transcriptHeight: 200 });
+    chat.send(userTurn('first question'));
+    chat.send(userTurn('second question'));
+
+    chat.tick(0)?.dispatch('mouseenter', { clientY: 180 });
+    const pop = chat.pop();
+    assert.ok(pop);
+    assert.strictEqual(pop.style['top'], '0px', 'it starts at the top of the transcript, not below it');
+    assert.strictEqual(pop.style['maxHeight'], '196px', 'and ends above the composer');
+    // The rows are a scroller: what does not fit is reached by scrolling, not by
+    // letting the card spill over the input box.
+    assert.strictEqual(chat.popList()?.style['maxHeight'], '186px', 'the list takes the room that is left');
+    assert.ok(
+      Number.parseInt(chat.popList()?.style['maxHeight'] ?? '0', 10) < Number.parseInt(pop.style['maxHeight'] ?? '0', 10),
+      'the rows scroll inside the card'
+    );
+  });
+
+  it('leaves the browser tooltip off the ticks and rows the flyout already names', () => {
+    const chat = boot();
+    chat.send(userTurn('first question'));
+    chat.send(userTurn('second question'));
+    chat.tick(0)?.dispatch('mouseenter');
+
+    // A `title` paints the browser's own grey card on top of the list the pointer
+    // has just opened. The name of a turn is the row, and the aria-label is what
+    // a screen reader reads.
+    assert.strictEqual(chat.dots()[0]?.title, '', 'no native tooltip over the flyout from a tick');
+    assert.strictEqual(chat.rows()[0]?.title, '', 'no native tooltip over the flyout from a row');
+    assert.strictEqual(chat.dots()[0]?.getAttribute('aria-label'), 'Turn 1 of 2: first question');
+    assert.strictEqual(chat.rows()[0]?.getAttribute('aria-label'), 'Go to turn 1 of 2: first question');
   });
 
   it('levels a keyboard-opened flyout with the lit tick, not with the top of the rail', () => {
@@ -571,6 +645,104 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
 
     chat.rail.dispatch('focusin');
     assert.strictEqual(chat.pop()?.style['top'], '230px', 'the tabbed-in reader gets the turn in view');
+  });
+
+  it('sizes the list and scrolls it in whole rows, so no request is sliced in half', () => {
+    const chat = boot();
+    for (let i = 0; i < 20; i++) chat.send(userTurn('question ' + i));
+    chat.tick(0)?.dispatch('mouseenter', { clientY: 300 });
+
+    const list = chat.popList();
+    const rows = chat.rows();
+    assert.ok(list && rows.length === 20);
+    // A row in the browser is a line of text with its padding: 30px, then a 2px
+    // gap, so each row stands 32px above the next and the list holds ten of them.
+    rows.forEach((row, i) => {
+      row.layoutTop = i * 32;
+      row.layoutHeight = 30;
+      row.scrollHost = list;
+    });
+    list.scrollHeight = rows.length * 32 - 2;
+    list.clientHeight = 10 * 32 - 2;
+
+    list.scrollTop = 0;
+    chat.tick(0)?.dispatch('mousemove', { clientY: 300 });
+    chat.flush();
+
+    assert.strictEqual(list.style['maxHeight'], '318px', 'ten whole rows, not a card cut mid-row');
+    const height = Number.parseInt(list.style['maxHeight'] ?? '0', 10);
+    assert.strictEqual((height + 2) % 32, 0, 'the list ends on a row boundary');
+  });
+
+  it('leaves the lit row whole when the list has to scroll to reach it', () => {
+    const chat = boot();
+    for (let i = 0; i < 20; i++) chat.send(userTurn('question ' + i));
+    // Open the list once, so the rows it holds are the ones the geometry below
+    // describes: a fresh render replaces them.
+    chat.tick(0)?.dispatch('mouseenter', { clientY: 300 });
+
+    const list = chat.popList();
+    const rows = chat.rows();
+    assert.ok(list);
+    rows.forEach((row, i) => {
+      row.layoutTop = i * 32;
+      row.layoutHeight = 30;
+      row.scrollHost = list;
+    });
+    list.scrollHeight = rows.length * 32 - 2;
+    list.clientHeight = 10 * 32 - 2;
+    list.scrollTop = 0;
+
+    // The reader scrolls the transcript to the last turn, then moves on the rail.
+    chat.list.scrollTop = chat.list.scrollHeight;
+    chat.list.dispatch('scroll');
+    chat.flush();
+    assert.strictEqual(chat.activeRow(), 19, 'the last turn is the one in view');
+
+    chat.tick(0)?.dispatch('mousemove', { clientY: 300 });
+    chat.flush();
+
+    const pitch = 32;
+    const last = 19;
+    assert.strictEqual(list.scrollTop % pitch, 0, 'the scroll stops between rows, not through one');
+    const windowBottom = list.scrollTop + list.clientHeight;
+    assert.ok(last * pitch + 30 <= windowBottom, 'the lit row is fully inside the list');
+    assert.ok(last * pitch >= list.scrollTop, 'and its top is not above the list');
+  });
+
+  it('takes the nearest row boundary once a wheel scroll inside the list settles', async () => {
+    const chat = boot();
+    for (let i = 0; i < 20; i++) chat.send(userTurn('question ' + i));
+    chat.tick(0)?.dispatch('mouseenter', { clientY: 300 });
+
+    const list = chat.popList();
+    const rows = chat.rows();
+    assert.ok(list);
+    rows.forEach((row, i) => {
+      row.layoutTop = i * 32;
+      row.layoutHeight = 30;
+      row.scrollHost = list;
+    });
+    list.scrollHeight = rows.length * 32 - 2;
+    list.clientHeight = 10 * 32 - 2;
+
+    // The reader wheels down and lets go halfway through a row.
+    list.scrollTop = 220;
+    list.dispatch('scroll');
+    await new Promise(resolve => setTimeout(resolve, 150));
+
+    assert.strictEqual(list.scrollTop, 224, 'the list stops on the row it was nearest');
+    assert.strictEqual(list.scrollTop % 32, 0, 'so the row at the edge is whole');
+  });
+
+  it('keeps the tick and the row in view lit while the flyout scrolls in whole rows', () => {
+    const chat = boot();
+    chat.send(userTurn('first question'));
+    chat.send(userTurn('second question'));
+    const css = fs.readFileSync(path.join(__dirname, '../../../src/chat/webview/styles.css'), 'utf-8');
+    // A column flex list shrinks its items to fit its cap — that is what turned
+    // twenty turns into twenty 14px rows, each clipping its own line of text.
+    assert.match(css, /\.turn-nav-pop-row\s*\{[^}]*flex:\s*0 0 auto/, 'a row keeps its height so the list scrolls');
   });
 
   it('centres a compact rail and a flyout that scrolls and can be chosen from', () => {
