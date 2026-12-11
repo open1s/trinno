@@ -87,6 +87,7 @@ jobs:
         run: npx --yes @vscode/vsce@4.1.1 publish --packagePath trinno-research.vsix --oidc --skip-duplicate
 
       - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.ref_name }}
