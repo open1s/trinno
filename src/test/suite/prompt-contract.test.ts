@@ -11,6 +11,7 @@ import {
 import { listPrompts, promptIds } from '../../bos/prompts/registry.js';
 import '../../bos/prompts/index.js';
 import { buildMethodologyPrompt, type RunBudget } from '../../bos/prompts/system.js';
+import { COMPACT_INSTRUCTION, buildCompactSummaryPrompt } from '../../bos/prompts/writing.js';
 
 /**
  * Every prompt surface that must exist. If a prompt is deleted or renamed
@@ -166,5 +167,49 @@ describe('chat.methodology — run budget is rendered, not hard-coded', () => {
     const text = render({ maxSteps: 100, toolOutputCap: 16_000, contextBudget: 0 });
     assert.ok(!/100K chars/.test(text), 'the removed 100K claim is back');
     assert.ok(!/10 ReAct steps/.test(text), 'the engine default leaked back in');
+  });
+});
+
+/**
+ * `chat.compact.summary` is BSH's summarizer contract
+ * (`crates/agent/src/agent/context.rs`, `COMPACTION_INSTRUCTION`). The request
+ * shape matters as much as the text: the instruction condenses "the
+ * conversation ABOVE", so the transcript has to precede it, with `---` between
+ * the two exactly as BSH's `compact_now` builds the prompt.
+ */
+describe('chat.compact.summary — BSH checkpoint contract', () => {
+  const digest = '[user] 分析固态电池界面稳定性\n[assistant] 已提取 12 个 S 曲线数据点';
+
+  it('sends the transcript first, then the separator, then the instruction', () => {
+    const text = buildCompactSummaryPrompt(digest);
+    assert.ok(text.startsWith(digest), 'the transcript must come first');
+    assert.ok(text.includes('\n\n---\n\n' + COMPACT_INSTRUCTION), 'the instruction must close the request');
+  });
+
+  it('asks for a fixed eight-section checkpoint, every section named', () => {
+    const text = buildCompactSummaryPrompt(digest);
+    for (const section of [
+      '## Primary Request and Intent',
+      '## Key Technical Concepts',
+      '## Files and Code',
+      '## Errors and Fixes',
+      '## Pending Jobs',
+      '## Current Work',
+      '## Next Step',
+      '## Critical Context',
+    ]) {
+      assert.ok(text.includes(section), 'checkpoint section missing: ' + section);
+    }
+    assert.ok(text.includes('never drop a section'), 'the no-dropped-section rule is gone');
+    assert.ok(text.includes('"(none)"'), 'the empty-section marker is gone');
+  });
+
+  it('tells the summarizer how to merge a prior checkpoint it can actually see', () => {
+    // The rule only binds on text in the digest, which is why an inherited
+    // summary travels inside it (`renderCompactDigest`) and not in the system
+    // prompt.
+    const text = buildCompactSummaryPrompt('[user] <compacted-summary>earlier work</compacted-summary>');
+    assert.ok(text.includes('If the conversation already contains a <compacted-summary> block'));
+    assert.ok(text.includes('merge newer information into a single consolidated summary'));
   });
 });

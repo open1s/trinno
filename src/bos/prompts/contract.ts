@@ -21,7 +21,7 @@
  */
 
 /** Bump when any prompt body changes; lets a session pinpoint its prompt set. */
-export const PROMPT_VERSION = '2026-10-08.4';
+export const PROMPT_VERSION = '2026-10-08.5';
 
 export type PromptKind = 'system' | 'task' | 'extractor' | 'writer' | 'planner';
 

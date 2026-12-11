@@ -137,26 +137,85 @@ export const buildIncrementalBootstrapPrompt = definePrompt(
 );
 
 // ── chat.compact.summary ─────────────────────────────────────────────────
-const COMPACT_HEAD: string[] = [
-  "## Output Contract",
-  "- A structured markdown summary aligned to the 7-phase pipeline (Problem→Context→Evidence→Modeling→TRIZ→Validation→Execution).",
-  "- ≤4 lines per block, copy-ready, no preamble and no closing commentary.",
-  "- Cover: user intent and key inputs (and which 7-phase step they live in); assistant actions, especially tool usage (which tool, why, what happened); decision factors and key outcomes; contradictions → solutions surfaced; context, constraints and assumptions; errors, failures and retries; remaining open questions and the next ≤3-day executable steps.",
-  "- The transcript may contain user messages, assistant responses, tool calls, tool results and errors.",
-  "",
-  "Conversation:",
-];
+/**
+ * The compaction instruction, ported verbatim from BSH
+ * (`crates/agent/src/agent/context.rs`, `COMPACTION_INSTRUCTION`).
+ *
+ * The section list is fixed, so the checkpoint shape does not drift between
+ * runs, and the rules pin what a resume actually needs: exact paths, commands,
+ * error strings and identifiers survive verbatim. BSH sends this as the LAST
+ * block of the summarizer request, after the transcript it calls "the
+ * conversation ABOVE", so the transcript comes first here too.
+ */
+export const COMPACT_INSTRUCTION = `You are now acting as a compaction engine for this AI assistant. Condense the conversation ABOVE into a structured checkpoint that lets another model resume the work with no loss of essential context.
+
+Output EXACTLY the Markdown structure below: keep every section, in order. Use terse bullets, not prose paragraphs. Write "(none)" for an empty section — never drop a section.
+
+## Primary Request and Intent
+- [the user's original and evolving goals; quote verbatim where the exact wording matters]
+
+## Key Technical Concepts
+- [technologies, frameworks, patterns, and conventions in play]
+
+## Files and Code
+- [exact path: why it matters, key changes or snippets]
+
+## Errors and Fixes
+- [error: how it was resolved, plus any related user feedback]
+
+## Pending Jobs
+- [explicitly requested work not yet completed]
+
+## Current Work
+- [precisely what was in progress at this checkpoint]
+
+## Next Step
+- [the single next action, directly in line with the most recent request, or "(none)"]
+
+## Critical Context
+- [decisions and their rationale, constraints, user preferences, open questions, data needed to continue]
+
+Rules:
+- Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.
+- Capture user feedback and explicit instructions faithfully, especially corrections.
+- Do NOT mention this summarization request or that the context was compacted.
+- Output only the checkpoint text: do not call any tool or take any other action.
+- If the conversation already contains a <compacted-summary> block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.`;
+
+/**
+ * How BSH frames a checkpoint when the summarizer reads an earlier one
+ * (`CHECKPOINT_PREAMBLE`). Sent ahead of the inherited `<compacted-summary>`
+ * block so the prior checkpoint reads as background, not as a new request.
+ */
+export const COMPACT_CHECKPOINT_PREAMBLE = 'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. It is the authoritative record of the work already done; the live plan and goal blocks that follow carry the current state. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint. Your completed work is already recorded here; inspect the workspace only for what the next change needs.';
+
+/**
+ * One summarizer request: the transcript, `---`, then the instruction — the
+ * order BSH's `compact_now` composes, since the instruction refers to the text
+ * above it. The L1 invariant block is appended by the contract on top of BSH's
+ * own `Rules:` list.
+ */
 export const buildCompactSummaryPrompt = definePrompt(
   {
     id: 'chat.compact.summary',
     kind: 'task',
     enforcedBy: ['L1', 'L3'],
     invariants: 'core',
-    maxChars: 4200,
-    requiredSections: ['## Output Contract'],
-    sampleArgs: ['User: 分析固态电池界面稳定性\nAssistant: 已提取 12 个 S 曲线数据点…'],
+    maxChars: 5200,
+    requiredSections: [
+      '## Primary Request and Intent',
+      '## Key Technical Concepts',
+      '## Files and Code',
+      '## Errors and Fixes',
+      '## Pending Jobs',
+      '## Current Work',
+      '## Next Step',
+      '## Critical Context',
+      'Rules:',
+      '---',
+    ],
+    sampleArgs: ['[user] 分析固态电池界面稳定性\n[assistant] 已提取 12 个 S 曲线数据点，写入 05_Deliver/s_curve.typ'],
     usedBy: 'src/bos/worker.ts handleCompact — conversation compaction',
   },
-  (conversationText: string) =>
-    withInvariants('You are Research Master compressing a long conversation so that the next turn can continue without the raw transcript.' + '\n\n' + COMPACT_HEAD.join('\n') + '\n' + conversationText, 'core'),
+  (transcript: string) => withInvariants(`${transcript.trim()}\n\n---\n\n${COMPACT_INSTRUCTION}`, 'core'),
 );

@@ -30,6 +30,7 @@ import { getAgentFactory, DEFAULT_CHAT_RUN_SHAPE, type AgentRunShape } from './i
 import { getModelConfig } from './infrastructure/config/model-config.js';
 import { createSlashCommandRegistry, SlashCommand } from './slash-commands/index.js';
 import { searchMemories, listMemories, addMemory } from '../chat/memory.js';
+import { buildCompactTranscript, renderCompactDigest } from '../chat/compaction.js';
 import {
   contradictionCommand,
   searchCommand,
@@ -69,6 +70,7 @@ import { getTypstLspClient, closeTypstLspClient } from './infrastructure/lsp/typ
 import { collectAutoContext, readAutoContextConfig } from './infrastructure/context/auto_context.js';
 import { createModuleLogger } from './infrastructure/logging/logger.js';
 import { resolveToolResult } from './infrastructure/ai/tool-result-token.js';
+import { describeToolOffer } from './infrastructure/ai/tool-offer.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -713,16 +715,16 @@ async function handleCompact(
     getTypstLspClient(brainOptions.workspaceRoot).catch(() => { });
   }
 
-  const conversationText = messages.map(m => {
-    const reasoning = m.reasoning ? `\n[Reasoning: ${m.reasoning.slice(0, 200)}]` : '';
-    return `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}${reasoning}`;
-  }).join('\n\n');
-
-  const summaryPrompt = buildCompactSummaryPrompt(conversationText);
-  const basePrompt = persona?.prompt || FALLBACK_PERSONA;
-  let systemPrompt = systemSummary
-    ? `${basePrompt}\n\n## Prior Conversation Summary\n\n${systemSummary}`
-    : basePrompt;
+  // The panel sends the transcript already built by `buildCompactRequest`, which
+  // every trigger uses; rebuilding it here keeps the prompt a function of the
+  // history alone, whatever a future caller puts on the wire.
+  const transcript = buildCompactTranscript(messages);
+  // BSH's summarizer reads the folded span as `[role] text` lines, with a prior
+  // checkpoint framed inside the transcript, and the instruction last — after
+  // the text it calls "the conversation ABOVE".
+  const digest = renderCompactDigest(transcript, systemSummary);
+  const summaryPrompt = buildCompactSummaryPrompt(digest);
+  const systemPrompt = persona?.prompt || FALLBACK_PERSONA;
 
   const f = getAgentFactory();
   const agent = f.create({
@@ -1886,6 +1888,13 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
       brainOsSession: exportedSession,
       inputTokens: lastPromptTokens,
       outputTokens: lastCompletionTokens,
+      // What the extension host needs to price the next turn's compaction
+      // trigger: the two surfaces only this side can see. The transcript it
+      // already has. See `src/chat/compaction.ts` (`autoRetain`).
+      contextPrice: {
+        systemPromptChars: systemPrompt.length,
+        toolsSchemaChars: describeToolOffer(started).advertisedBytes,
+      },
     });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);

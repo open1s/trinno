@@ -3,12 +3,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { createModuleLogger } from '../bos/infrastructure/logging/logger';
-import { getChatConfig, openConfig } from './settings';
+import { getChatConfig, getAgentRunOptions, openConfig } from './settings';
 import { ConfigLoader } from '@open1s/ezbos';
 
 const log = createModuleLogger('chat-panel');
 const webviewLog = log.child({ module: 'webview' }, { level: 'debug' });
-import type { CompactMessage } from './agent';
 import { agentEvents, AgentEvent, sendMessage, cancelGeneration, undoLastAiInsert, initializeAgent, getWelcomeContext, sendToolApproval, sendCompactRequest, sendSlashRequest, requestMcpStatus, requestLspStatus, requestTodoStatus, sendSetWorkspaceRoot, sendClearSession, sendCompactResult, sendRecoverSession, setLastWorkspaceRoot, cancelTool, setApprovalUiCallback, type ApprovalCallback } from './agent';
 import type { ExtToWebViewMessage, WebViewToExtMessage, ChatMessage, FileEntry, QueuedMessage, QueueItemStatus } from './messages';
 import { setApprovalUiVisibilityProbe } from './agent';
@@ -32,7 +31,8 @@ import {
   migrateOldHistory,
   sessionToMetadata,
 } from './sessions';
-import { buildContextWithSummary } from './compaction';
+import { buildCompactRequest, buildContextWithSummary, shouldCompact, DEFAULT_COMPACTION_CONFIG, type ContextPressure } from './compaction';
+import { DEFAULT_OUTPUT_TOKENS } from '../bos/infrastructure/agent-run-options';
 
 let chatView: vscode.WebviewView | null = null;
 // resolveWebviewView runs again whenever the view is disposed and re-created;
@@ -1627,12 +1627,39 @@ function getModelProfile(modelName: string): ModelProfile | null {
   return _modelProfilesCache[modelName] ?? null;
 }
 
-function getAutoCompactThreshold(modelName: string): number {
+/**
+ * The context window to price a request against: the model profile's working
+ * limit when the host has one, else its advertised input limit. 0 means unknown,
+ * and an unknown budget leaves the automatic fold off — a guessed window is what
+ * the fixed ceilings got wrong in both directions.
+ */
+function getContextBudget(modelName: string): number {
   const profile = getModelProfile(modelName);
   if (!profile) return 0;
-  const limit = profile.workingLimit || profile.maxInput || 0;
-  if (limit <= 0) return 0;
-  return Math.round(limit * 0.9);
+  return Math.max(0, Math.trunc(profile.workingLimit || profile.maxInput || 0));
+}
+
+/**
+ * What this turn would send, as far as the extension host can see it: the
+ * transcript it holds, plus the two surfaces only the worker can price (the
+ * rendered system prompt and the serialized tool schemas), last reported in a
+ * `done` event. Missing prices count as 0, which under-prices the request and
+ * folds late rather than early.
+ */
+let _contextPrice: { sessionId?: string; systemPromptChars?: number; toolsSchemaChars?: number } | null = null;
+
+function contextPressure(): ContextPressure {
+  const priced = _contextPrice && _contextPrice.sessionId === currentSession?.id ? _contextPrice : null;
+  return {
+    messages: currentSession?.messages ?? [],
+    systemPromptChars: priced?.systemPromptChars ?? 0,
+    toolsSchemaChars: priced?.toolsSchemaChars ?? 0,
+  };
+}
+
+/** The output reserve the trigger must leave for the answer. */
+function chatMaxTokens(): number {
+  return getAgentRunOptions().maxTokens ?? DEFAULT_OUTPUT_TOKENS;
 }
 
 function isTrpWorkspaceRoot(p: string): boolean {
@@ -1871,15 +1898,14 @@ async function triggerAutoCompactOnThreshold(retryText: string): Promise<void> {
     error: 'Token threshold reached — auto-compacting and retrying...',
   } as ExtToWebViewMessage);
 
-  const compactMsgs: CompactMessage[] = session.messages.map(m => ({
-    role: m.role as 'user' | 'assistant',
-    content: m.content,
-  }));
+  // One builder for every compact trigger: this transcript is what `/compact`
+  // sends too, so the prompt depends on the history, not on which path folded.
+  const request = buildCompactRequest(session.messages, session.compactedSummary);
 
   return new Promise<void>((resolve, reject) => {
     sendCompactRequest(
-      compactMsgs,
-      session.compactedSummary || undefined,
+      request.messages,
+      request.systemSummary,
       (tokenMsg) => {
         chatView?.webview.postMessage(tokenMsg);
         if (currentStreamingMsg && tokenMsg.type === 'token') {
@@ -2058,20 +2084,17 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
     chatView.webview.postMessage({ type: 'streaming-start', messageId: assistantMsg.id } as any);
     currentSession.messages.push(assistantMsg);
 
-    const messagesForLLM = currentSession.messages.map(m => {
-      const msg: CompactMessage = {
-        role: m.role as 'user' | 'assistant',
-        content: m.content,
-      };
-      if (m.reasoning) {
-        msg.reasoning = m.reasoning;
-      }
-      return msg;
-    });
+    const messagesForLLM = buildCompactRequest(
+      currentSession.messages,
+      currentSession.compactedSummary,
+      // The command turn and its streaming bubble are this path's own
+      // scaffolding; an automatic fold never sees them, so neither does this.
+      { excludeIds: [userMsg.id, assistantMsg.id] },
+    );
 
     await sendCompactRequest(
-      messagesForLLM,
-      currentSession.compactedSummary || undefined,
+      messagesForLLM.messages,
+      messagesForLLM.systemSummary,
       (tokenMsg) => {
         if (chatView) {
           chatView.webview.postMessage(tokenMsg);
@@ -2475,9 +2498,13 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
   currentSession.messages.push(assistantMsg);
 
   const { systemSummary, summarizedCount } = buildContextWithSummary(
-    currentSession.messages,
+    contextPressure(),
     currentSession.compactedSummary,
-    undefined,
+    {
+      ...DEFAULT_COMPACTION_CONFIG,
+      contextBudget: getContextBudget(getEffectiveModelName()),
+      maxTokens: chatMaxTokens(),
+    },
     currentSession.compactedThrough ?? 0,
   );
 
@@ -2538,6 +2565,11 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
         if (doneData?.brainOsSession) {
           currentSession.brainOsSession = doneData.brainOsSession;
         }
+        // The worker's price of the two surfaces this side cannot see; the next
+        // turn's compaction trigger adds them to the transcript it already holds.
+        if (doneData?.contextPrice) {
+          _contextPrice = { sessionId: currentSession.id, ...doneData.contextPrice };
+        }
       }
 
       if (chatView) {
@@ -2551,16 +2583,20 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
       finalizeCurrentMessage();
       sendGoalStatus();
 
-      // Proactive auto-compact: fire when last prompt tokens approach model's limit
-      // NOTE: inputTokens is the FULL context size for this message (not incremental),
-      // so it correctly reflects how close we are to the model's working limit.
-      if (currentSession && !_autoCompactInProgress && currentSession.messages.length >= 6 && !currentQueueId) {
-        if (inputTokens > 0) {
-          const threshold = getAutoCompactThreshold(getEffectiveModelName());
-          if (threshold > 0 && inputTokens >= threshold) {
-            triggerAutoCompactOnThreshold(lastUserMessageText || '').catch(() => { });
-            return;
-          }
+      // Proactive auto-compact, ported from BSH's context-pressure trigger: price
+      // this request (system prompt + tool schemas + transcript) and fold once it
+      // passes `min(budget − (maxTokens + 1024), 80% of budget)`. A fixed token
+      // number or message count folds a 1M model that never fills and lets a 32K
+      // model hit the wall first; the priced ceiling does neither.
+      if (currentSession && !_autoCompactInProgress && !currentQueueId) {
+        const config = {
+          ...DEFAULT_COMPACTION_CONFIG,
+          contextBudget: getContextBudget(getEffectiveModelName()),
+          maxTokens: chatMaxTokens(),
+        };
+        if (shouldCompact(contextPressure(), config)) {
+          triggerAutoCompactOnThreshold(lastUserMessageText || '').catch(() => { });
+          return;
         }
       }
 
@@ -2591,9 +2627,9 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
         isGenerating = true;
         chatView.webview.postMessage({ type: 'streaming-start', messageId: compactMsg.id } as any);
 
-        const compactMsgs: CompactMessage[] = currentSession.messages.map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+        const request = buildCompactRequest(currentSession.messages, currentSession.compactedSummary);
 
-        sendCompactRequest(compactMsgs, currentSession.compactedSummary || undefined,
+        sendCompactRequest(request.messages, request.systemSummary,
           (tokenMsg) => {
             chatView?.webview.postMessage(tokenMsg);
             if (currentStreamingMsg && tokenMsg.type === 'token') {

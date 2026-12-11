@@ -230,86 +230,59 @@ suite('E2E: Session Storage', () => {
 });
 
 suite('E2E: Session Compaction', () => {
-	test('shouldCompact returns false below threshold', async () => {
-		const { shouldCompact, DEFAULT_COMPACTION_CONFIG } = await import('../../chat/compaction');
-		const messages = Array.from({ length: 10 }, (_, i) => ({
+	// The trigger is priced, not counted: the fixture sizes are chosen so the
+	// estimate crosses `min(budget − (maxTokens + 1024), 80% of budget)`.
+	const config = { contextBudget: 32_000, maxTokens: 4_096, summaryMaxTokens: 2_000 };
+
+	function messages(count: number, chars: number) {
+		return Array.from({ length: count }, (_, i) => ({
 			id: `msg_${i}`,
 			role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-			content: `Message ${i}`,
+			content: `Message ${i} ` + 'x'.repeat(chars),
 			reasoning: '',
 			toolCalls: [],
 			timestamp: Date.now(),
 			status: 'complete' as const,
 		}));
+	}
 
-		assert.strictEqual(shouldCompact(messages, DEFAULT_COMPACTION_CONFIG), false);
+	test('shouldCompact returns false below the pressure ceiling', async () => {
+		const { shouldCompact } = await import('../../chat/compaction');
+		// 10 messages of 800 characters ≈ 2 000 tokens, far under the 25 600 ceiling.
+		assert.strictEqual(shouldCompact({ messages: messages(10, 800) }, config), false);
 	});
 
-	test('shouldCompact returns true above threshold', async () => {
-		const { shouldCompact, DEFAULT_COMPACTION_CONFIG } = await import('../../chat/compaction');
-		const messages = Array.from({ length: 50 }, (_, i) => ({
-			id: `msg_${i}`,
-			role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-			content: `Message ${i}`,
-			reasoning: '',
-			toolCalls: [],
-			timestamp: Date.now(),
-			status: 'complete' as const,
-		}));
-
-		assert.strictEqual(shouldCompact(messages, DEFAULT_COMPACTION_CONFIG), true);
+	test('shouldCompact returns true above the pressure ceiling', async () => {
+		const { shouldCompact } = await import('../../chat/compaction');
+		// 160 messages of 1 000 characters ≈ 40 000 tokens: a count trigger would
+		// let a 32K window take this, the priced ceiling does not.
+		assert.strictEqual(shouldCompact({ messages: messages(160, 1_000) }, config), true);
 	});
 
-	test('compactMessages reduces message count', async () => {
-		const { compactMessages, DEFAULT_COMPACTION_CONFIG } = await import('../../chat/compaction');
-		const messages = Array.from({ length: 50 }, (_, i) => ({
-			id: `msg_${i}`,
-			role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-			content: `Message ${i}`,
-			reasoning: '',
-			toolCalls: [],
-			timestamp: Date.now(),
-			status: 'complete' as const,
-		}));
-
-		const result = compactMessages(messages, DEFAULT_COMPACTION_CONFIG);
+	test('compactMessages folds the old span and keeps the newest message', async () => {
+		const { compactMessages } = await import('../../chat/compaction');
+		const history = messages(160, 1_000);
+		const result = compactMessages({ messages: history }, config);
 		assert.ok(result.wasCompacted, 'Should have been compacted');
-		assert.strictEqual(result.messages.length, DEFAULT_COMPACTION_CONFIG.keepRecent);
+		assert.ok(result.messages.length < history.length, 'Should have folded old messages');
 		assert.ok(result.summary.length > 0, 'Should have a summary');
-	});
-
-	test('compactMessages preserves recent messages', async () => {
-		const { compactMessages, DEFAULT_COMPACTION_CONFIG } = await import('../../chat/compaction');
-		const messages = Array.from({ length: 50 }, (_, i) => ({
-			id: `msg_${i}`,
-			role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-			content: `Message ${i}`,
-			reasoning: '',
-			toolCalls: [],
-			timestamp: Date.now(),
-			status: 'complete' as const,
-		}));
-
-		const result = compactMessages(messages, DEFAULT_COMPACTION_CONFIG);
-		const lastMsg = result.messages[result.messages.length - 1];
-		assert.strictEqual(lastMsg?.content, 'Message 49', 'Should preserve the most recent message');
+		const last = result.messages[result.messages.length - 1];
+		assert.ok(last?.content.startsWith('Message 159 '), 'Should preserve the most recent message');
 	});
 
 	test('compactMessages does not compact below threshold', async () => {
-		const { compactMessages, DEFAULT_COMPACTION_CONFIG } = await import('../../chat/compaction');
-		const messages = Array.from({ length: 5 }, (_, i) => ({
-			id: `msg_${i}`,
-			role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-			content: `Message ${i}`,
-			reasoning: '',
-			toolCalls: [],
-			timestamp: Date.now(),
-			status: 'complete' as const,
-		}));
-
-		const result = compactMessages(messages, DEFAULT_COMPACTION_CONFIG);
+		const { compactMessages } = await import('../../chat/compaction');
+		const result = compactMessages({ messages: messages(5, 800) }, config);
 		assert.strictEqual(result.wasCompacted, false);
 		assert.strictEqual(result.messages.length, 5);
 		assert.strictEqual(result.summary, '');
 	});
+
+	test('an unknown context budget never compacts', async () => {
+		const { shouldCompact } = await import('../../chat/compaction');
+		// No advertised window means no ceiling to price against, so the fold stays
+		// off rather than guessing one.
+		assert.strictEqual(shouldCompact({ messages: messages(400, 1_000) }, { ...config, contextBudget: 0 }), false);
+	});
 });
+

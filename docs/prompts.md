@@ -42,7 +42,7 @@ Invariants are appended by `withInvariants()` under the heading
 | `agent.artemis` | system | L0/L1/L2/L3 | `src/bos/agents/common-agent.ts` | shared ARTEMIS identity |
 | `agent.triz` | system | L1/L3 | `src/bos/infrastructure/ai/triz_ai_agent.ts` | TRIZ expert |
 | `chat.autoresearch` | task | L1/L3 | `src/bos/worker.ts` | /auto iteration |
-| `chat.compact.summary` | task | L1/L3 | `src/bos/worker.ts` | conversation compaction |
+| `chat.compact.summary` | task | L1/L3 | `src/bos/worker.ts` | conversation compaction — BSH's checkpoint instruction, transcript first |
 | `chat.goal` | task | L0/L1/L3 | `src/bos/worker.ts` | active-goal state machine |
 | `chat.incremental.bootstrap` | writer | L0/L1/L3 | `src/chat/incremental_writer.ts` | first section |
 | `chat.incremental.continue` | writer | L0/L1/L3 | `src/chat/incremental_writer.ts` | next section |
@@ -58,6 +58,27 @@ Invariants are appended by `withInvariants()` under the heading
 | `probe.context.historian` | task | L1/L3 | `src/bos/slash-commands/ping.ts` | context-capacity self-test |
 | `subagent.system` | system | L0/L1/L3 | `src/bos/infrastructure/subagent-manager.ts` | spawned subagents |
 | `task.triz.contradiction` | task | L1/L3 | `src/bos/slash-commands/contradiction.ts` | /contradiction analysis |
+
+## Compaction checkpoint
+
+`chat.compact.summary` is BSH's summarizer contract, ported verbatim
+(`crates/agent/src/agent/context.rs`, `COMPACTION_INSTRUCTION`): a fixed
+eight-section checkpoint — Primary Request and Intent, Key Technical Concepts,
+Files and Code, Errors and Fixes, Pending Jobs, Current Work, Next Step,
+Critical Context — replacing the earlier free-form "7-phase markdown summary".
+The request is composed the way BSH composes it: the digest of the folded span
+(`renderCompactDigest`, one `[role] text` line per message), then `---`, then
+the instruction, because the instruction condenses "the conversation ABOVE".
+
+Two consequences worth knowing when editing this prompt:
+
+- reasoning is not part of the digest. BSH keeps raw reasoning turn-local and
+  never feeds it to the summarizer, so `buildCompactTranscript` sends words only.
+- an inherited checkpoint goes *into* the digest, framed as BSH frames it
+  (`COMPACT_CHECKPOINT_PREAMBLE` + `<compacted-summary>`), not into the system
+  prompt: the instruction's last rule tells the model not to copy a prior
+  `<compacted-summary>` forward verbatim, and that rule can only bind on text
+  the summarizer can see.
 
 ## Runtime facts in prompts
 

@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { BrainOS, McpStatusCallback } from '@open1s/ezbos';
 import { McpServerConfig } from './config/toolPermissions.js';
+import { DEFAULT_OUTPUT_TOKENS } from './agent-run-options.js';
 
 function loadMcpFromConfig(): McpServerConfig[] {
   try {
@@ -52,9 +53,11 @@ export interface AgentConfig {
 /**
  * Output tokens one chat answer may produce. The engine stops a response at
  * 4096, which truncates a paper section or a long document mid-sentence;
- * Trinno raises it and lets `[agent] max_output_tokens` change it.
+ * Trinno raises it and lets `[agent] max_output_tokens` change it. The number
+ * itself lives beside the `[agent]` parser so the extension host can reserve the
+ * same answer budget without importing this engine-side module.
  */
-export const DEFAULT_CHAT_MAX_TOKENS = 16_384;
+export const DEFAULT_CHAT_MAX_TOKENS = DEFAULT_OUTPUT_TOKENS;
 
 /**
  * Run-shape limits Trinno gives the chat/research agent.

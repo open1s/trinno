@@ -5,11 +5,10 @@ schema_version = 0
 [agent]
 system_prompt = ""
 complete = false
-reasoning_effort = "high"
 permission = "danger-full-access"
 bash_enabled = true
 file_tools_enabled = true
-web_tools_enabled = true
+web_tools_enabled = false
 parallel_tool_calls = true
 memory_enabled = true
 memory_capture = false

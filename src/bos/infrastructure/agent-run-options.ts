@@ -17,6 +17,17 @@ export interface AgentRunOptions {
   maxTokens?: number;
 }
 
+/**
+ * Output tokens one chat answer may produce when `[agent] max_output_tokens` is
+ * unset. The engine stops a response at 4096, which truncates a paper section or
+ * a long document mid-sentence; Trinno raises it and lets the config change it.
+ *
+ * It lives here, beside the parser, because both sides need the number: the
+ * worker's `DEFAULT_CHAT_RUN_SHAPE` and the extension host's compaction ceiling,
+ * which must reserve the same answer budget without importing the engine.
+ */
+export const DEFAULT_OUTPUT_TOKENS = 16_384;
+
 interface LimitRule {
   option: keyof AgentRunOptions;
   key: string;
