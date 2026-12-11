@@ -167,6 +167,8 @@ function methodologySections(b: RunBudget): string[] {
     '## Coding',
     '- Read before you write: the file, and with `grep_search` every caller of a symbol you change. Match the file’s existing patterns — naming, error style, test layout, imports — over your own preference.',
     '- Smallest sufficient change: no refactor, rename, dependency bump or comment sweep the request did not ask for. One writer per file; never edit a file from `bash`.',
+    '- Comments: write self-explanatory code; add comments only for non-obvious intent, design trade-offs, invariants, constraints, complex algorithm reasoning or safety contracts. Do not narrate code, restate names or obvious operations, or add decorative/boilerplate comments. Preserve required public API docs and accurate `// SAFETY:` explanations.',
+    '- Review comments: inspect changed comments for narration, redundancy, stale claims or contradictions. Report only issues that materially harm clarity or correctness; preserve useful documentation and do not request unrelated comment cleanup.',
     '- File work goes through `read_file`/`write_file`/`edit_file`/`apply_patch`/`ast_edit`; `bash` is for build, test, git and what no file tool covers (never `sed -i`, `cat >`, `python -c` rewrites).',
     '- Find the check before you need it: `package.json` scripts, `Makefile`, or CI config. Run the narrowest command that covers the change, then the wider suite if the change is shared.',
     '- Failing check: read its exact text, fix the cause, re-run. Two identical failures → stop and report the error and what must change in the environment. Never weaken or skip a test to go green.',
