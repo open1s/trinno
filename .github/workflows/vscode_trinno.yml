@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - run: npm ci
 
@@ -36,6 +36,8 @@ jobs:
 
       # vsce 4.0.2+ supports --oidc; it requests the GitHub Actions OIDC token
       # (id-token: write) and exchanges it for a short-lived Marketplace token.
-      # --skip-duplicate keeps a re-run of an already published tag idempotent.
+      # It needs Node >= 22. --allow-proposed-apis names the proposed API the
+      # manifest declares (enabledApiProposals: remoteAgentHost, already live
+      # in 2.5.0). --skip-duplicate keeps a re-run of a published tag idempotent.
       - name: Publish to VS Code Marketplace (trusted publishing)
-        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --allow-proposed-apis remoteAgentHost --skip-duplicate
