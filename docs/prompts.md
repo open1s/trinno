@@ -115,6 +115,29 @@ file work through file tools rather than shell rewrites, the repo's own check
 before "done", options with trade-offs rather than a single guess, a spec with
 states and failure modes, and a self-review that names the weakest point.
 
+## Code comment policy
+
+The code-generation contract is shared across the main chat's `chat.methodology`
+prompt and the ARTEMIS agent's `agent.artemis` prompt:
+
+- Prefer self-explanatory code. Comments add value only when they explain
+  non-obvious intent, design trade-offs, invariants, constraints, complex
+  algorithm reasoning or safety contracts.
+- Do not narrate code, restate identifiers or obvious operations, or add
+  decorative / boilerplate comments.
+- Preserve required public API documentation and accurate Rust-style
+  `// SAFETY:` explanations where applicable.
+- During review, inspect changed comments for narration, redundancy, stale
+  claims and contradictions. Report only issues that materially harm clarity
+  or correctness; preserve useful documentation and do not request unrelated
+  cleanup.
+- This is not a comment-count target or a blanket ban. A useful comment stays;
+  an uninformative comment does not become mandatory just because a reviewer
+  prefers more documentation.
+
+The prompt drift suite asserts both generation and review rules, and rejects
+the former blanket `No code comments unless asked` rule.
+
 ## Changing a prompt
 
 1. Edit the builder in `src/bos/prompts/<area>.ts`; prefer `composePrompt({role, mission, body, outputContract})` so the skeleton stays fixed (role → `## Mission` → body → `## Output Contract` → invariants).
