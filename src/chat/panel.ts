@@ -13,6 +13,7 @@ import type { ExtToWebViewMessage, WebViewToExtMessage, ChatMessage, FileEntry, 
 import { setApprovalUiVisibilityProbe } from './agent';
 import { createUserMessage, createAssistantMessage, recordSegment, recordToolCall } from './messages';
 import { parseWriteIntent, slugifyPatentTitle } from './write_paper';
+import { historyReplayBurst } from './history_replay';
 import { extractNotebookContext, insertCellAt, extractEditorSelection, extractNotebookCellSelection, extractWholeFile, extractWholeNotebook } from './context';
 import { resolveCommandFileReference } from './fileReferences';
 import type {
@@ -311,7 +312,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         // loaded yet (or the view is still hidden), which left the model picker and
         // the session footer empty on a freshly opened view.
         if (msg?.type === 'webview-ready') {
-          void this.sendWelcome();
+          // The transcript is replayed here and only here: a freshly loaded
+          // webview has an empty list, so one burst restores the history once.
+          void this.sendWelcome().then(() => this.replayHistory());
           return;
         }
         void handleWebViewMessage(msg as WebViewToExtMessage & { sessionId?: string; sessionAction?: string });
@@ -415,22 +418,26 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     setLastWorkspaceRoot(getDefaultWorkspaceRoot() || '');
     requestTodoStatus();
 
-    if (currentSession.messages.length > 0) {
-      for (const msg of currentSession.messages) {
-        chatView.webview.postMessage({ type: 'history-message', message: msg } as any);
-      }
-    } else if (currentSession.isCompacted && currentSession.compactedSummary) {
-      const summaryMsg = createAssistantMessage();
-      summaryMsg.content = `## Session Compaction Summary\n\n${currentSession.compactedSummary}`;
-      summaryMsg.status = 'complete';
-      chatView.webview.postMessage({ type: 'history-message', message: summaryMsg } as any);
-    }
-
     // Push full queue snapshot on connect/reconnect
     chatView.webview.postMessage({
       type: 'queue-state',
       queue: messageQueue,
     } as any);
+  }
+
+  /**
+   * Show the conversation once, on top of a cleared transcript.
+   *
+   * Only a webview that has just loaded asks for this — its transcript is
+   * empty, so the burst is the whole history exactly once. Re-showing the view
+   * (a visibility change, or a re-resolve) must not replay it: that used to
+   * append a second copy of the history under the copy already on screen.
+   */
+  private replayHistory(): void {
+    if (!chatView || !currentSession) return;
+    for (const post of historyReplayBurst(currentSession)) {
+      chatView.webview.postMessage(post as any);
+    }
   }
 }
 

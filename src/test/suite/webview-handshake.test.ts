@@ -56,5 +56,40 @@ suite('Webview state handshake', () => {
 				'webview-ready must trigger sendWelcome so welcome / agents / models are re-posted'
 			);
 		});
+
+		test('replays the transcript only for a freshly loaded webview', () => {
+			const branch = panel.slice(branchAt, branchAt + 400);
+			assert.ok(
+				branch.includes('replayHistory'),
+				'a new webview needs its history; readiness is the one moment it is empty'
+			);
+
+			const welcomeAt = panel.indexOf('async sendWelcome()');
+			assert.ok(welcomeAt > 0, 'panel must own sendWelcome');
+			const sendWelcome = panel.slice(welcomeAt, panel.indexOf('replayHistory() {', welcomeAt));
+			assert.ok(sendWelcome.length > 200, 'sendWelcome body must be found');
+			assert.ok(
+				!sendWelcome.includes("'history-message'"),
+				'sendWelcome runs on every visibility change too — replaying history there doubles the transcript'
+			);
+
+			const visibilityAt = panel.indexOf('onDidChangeVisibility');
+			assert.ok(visibilityAt > 0, 'the panel re-syncs state when the view comes back');
+			const visibility = panel.slice(visibilityAt, visibilityAt + 400);
+			assert.ok(
+				!visibility.includes('replayHistory') && !visibility.includes("'history-message'"),
+				're-showing the view must not re-post a transcript that is already on screen'
+			);
+		});
+
+		test('replays through the burst that clears first', () => {
+			const replayAt = panel.indexOf('replayHistory() {');
+			assert.ok(replayAt > 0, 'panel must own the replay');
+			const replay = panel.slice(replayAt, replayAt + 400);
+			assert.ok(
+				replay.includes('historyReplayBurst'),
+				'the replay must carry its clearHistory with it, or it appends to the transcript it replaces'
+			);
+		});
 	});
 });
