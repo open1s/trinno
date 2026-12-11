@@ -3,6 +3,57 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-11
+
+### Changed
+- **Compaction folds by what the request costs, not by how many messages it
+  has.** The old trigger counted messages and compared a character estimate
+  against a fixed 60 000-token ceiling, so a turn carrying large tool results
+  folded late and a turn with a long system prompt folded early. `compaction.ts`
+  now prices the request the way the engine charges for it — system prompt, tool
+  schema and every message, with the per-block and per-role overheads — and
+  decides at one ceiling: `min(budget − (max_tokens + 1024), 80% of budget)`,
+  never below 1 token. A turn over that ceiling retains 16% of the budget
+  verbatim, newest first, and always keeps the message being answered. Both
+  numbers come from `pressureCeiling` / `autoRetain`, which are exported so the
+  panel and the tests decide at the same value, and `retainRecent` returns the
+  split rather than a slice count. The budget is the model's own working limit
+  from the model table; a model with no entry there has no budget to compare
+  against, so the proactive fold stays off for it and the overflow path (a
+  provider `context length` 400) still folds and retries.
+- **`/compact` and the automatic fold ask the model the same question.** The
+  panel builds the transcript once (`buildCompactRequest`) and the worker
+  summarises it with `buildCompactSummaryPrompt`; a slash command and an
+  automatic fold now send identical bytes, so a checkpoint written by hand and
+  one written on the fly cannot drift apart. The instruction follows BSH's
+  `compact_now` shape — transcript, `---`, instruction — and the stored summary
+  is prefixed with a checkpoint preamble that marks it as the authoritative
+  record of work already done, so the model builds on it instead of restating or
+  re-discovering it. `chat.compact.summary` names the sections a checkpoint has
+  to fill (request, concepts, files, errors, pending jobs, current work, next
+  step, critical context) and carries the L1 invariants.
+
+### Fixed
+- **Thinking, writing and tool cards now appear in the order the turn produced
+  them.** The transcript piled every reasoning token into one element and every
+  content token into another, then drew all tool cards after all blocks, so a
+  turn that reasoned, wrote, called a tool and wrote again read as though all of
+  the thinking had happened first and the work only afterwards.
+  - `src/chat/segments.ts` records which block each token belongs to (`reasoning`,
+    `text` or a `tool` marker carrying the call id) and has no VS Code
+    dependency, so the order is testable without a window.
+  - Streaming opens a block when the kind changes and a card starts a fresh
+    section below the blocks already rendered: the section the previous card
+    used is cleared when a new block opens, so a card raised after further
+    writing no longer jumps above text the model already wrote.
+  - Stored history renders each card where its marker sits and falls back to the
+    old single log for a session recorded before markers existed; `recordSegment`
+    still appends to the flat `content` / `reasoning` strings, so context price,
+    compaction and persistence see exactly the text they saw before.
+  - `src/test/suite/message-segments.test.ts` pins the order for streaming,
+    stored history and the marker boundaries, and runs in both `npm run
+    test:tools` and the VS Code suite.
+
 ## [2.4.4] - 2026-12-10
 
 ### Added
