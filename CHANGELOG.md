@@ -3,6 +3,24 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.4] - 2026-12-11
+
+### Fixed
+- **Re-opening a session no longer doubles the conversation.** `sendWelcome()`
+  replayed the transcript, and a visibility change or a re-resolve called it
+  again on top of the copy already on screen, so two questions came back as
+  four. The replay now runs once, from `webview-ready` — a webview that has just
+  loaded has an empty transcript — and `historyReplayBurst()` decides in one
+  place what a burst carries (the messages, or the compaction summary when they
+  are gone).
+
+### Added
+- **Turn navigator in the chat transcript.** One dot per user turn down the
+  left gutter; the dot for the turn in view is lit in the accent colour, and a
+  click jumps back to that question. The rail follows scrolling, sits inside the
+  transcript box rather than over the composer, and is rebuilt from restored
+  history so it survives a session reopen.
+
 ## [2.5.2] - 2026-12-11
 
 ### Fixed
