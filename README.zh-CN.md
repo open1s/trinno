@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文
+  <a href="https://github.com/open1s/trinno/blob/main/README.md">English</a> · 简体中文
 </p>
 
 ---

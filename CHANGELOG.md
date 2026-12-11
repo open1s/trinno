@@ -3,6 +3,23 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.2] - 2026-12-11
+
+### Fixed
+- **The README's language switcher works on the extension pages.** The
+  `<a href="README.zh-CN.md">` / `<a href="README.md">` anchors were raw HTML,
+  which `vsce` does not rewrite the way it rewrites markdown links, so the
+  store resolved them against the extension page and answered "Extension Not
+  Found: Open1s.README.zh-CN.md". Both switchers now point at the GitHub blob
+  URLs, and the Open VSX publish passes `--baseContentUrl` / `--baseImagesUrl`
+  so relative links and images in the packaged README resolve as well.
+- **A publish that does not reach the registry now fails the run.** Open VSX
+  answered `ovsx publish` for 2.5.1 with a version record — `🚀 Published
+  Open1s.trinno-research v2.5.1` — and never served it: `/api/Open1s/
+  trinno-research/2.5.1` stayed 404 while the registry listed 2.5.0 as latest.
+  The job now polls that endpoint for five minutes after uploading and fails
+  unless it answers 200, so a silent drop is visible instead of green.
+
 ## [2.5.1] - 2026-12-11
 
 ### Changed
