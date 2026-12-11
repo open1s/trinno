@@ -11,6 +11,7 @@ import {
 import { listPrompts, promptIds } from '../../bos/prompts/registry.js';
 import '../../bos/prompts/index.js';
 import { buildMethodologyPrompt, type RunBudget } from '../../bos/prompts/system.js';
+import { buildCommonAgentContent } from '../../bos/prompts/agents.js';
 import { COMPACT_INSTRUCTION, buildCompactSummaryPrompt } from '../../bos/prompts/writing.js';
 
 /**
@@ -133,6 +134,39 @@ describe('prompt contract (drift guards)', () => {
       );
     });
   }
+});
+
+describe('code comment policy — generation and review', () => {
+  const methodology = buildMethodologyPrompt('');
+  const artemis = buildCommonAgentContent();
+
+  it('requires self-explanatory code and comments with information value', () => {
+    for (const prompt of [methodology, artemis]) {
+      for (const rule of [
+        'self-explanatory code',
+        'non-obvious intent',
+        'complex algorithm reasoning',
+        'do not narrate code',
+        'decorative/boilerplate comments',
+        'public API docs',
+        '`// SAFETY:` explanations',
+      ]) {
+        assert.ok(prompt.includes(rule), 'comment policy missing: ' + rule);
+      }
+    }
+  });
+
+  it('checks changed comments during review without demanding unrelated cleanup', () => {
+    for (const prompt of [methodology, artemis]) {
+      assert.ok(prompt.includes('stale claims or contradictions'), 'review must catch stale or contradictory comments');
+      assert.ok(prompt.includes('materially harm clarity or correctness'), 'only material comment issues should be reported');
+      assert.ok(prompt.includes('do not request unrelated comment cleanup'), 'review must preserve scope');
+    }
+  });
+
+  it('does not retain the blanket ban on comments', () => {
+    assert.ok(!artemis.includes('No code comments unless asked'));
+  });
 });
 
 /**
