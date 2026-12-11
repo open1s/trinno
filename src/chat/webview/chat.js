@@ -25,6 +25,24 @@
   const statusSandboxEl = document.getElementById('status-sandbox');
   let lspStatus = null;
 
+  // Turn navigation: the rail element in #app, the turns it lists in document
+  // order, its ticks flattened in the same order, the tick that is currently
+  // lit, the one frame of work queued by a scroll, and the flyout that is reused.
+  const turnNavEl = document.getElementById('turn-nav');
+  let turnAnchors = [];
+  let turnDots = [];
+  let turnNavActive = -1;
+  let turnNavFrame = null;
+  let turnNavTrackEl = null;
+  let turnPopEl = null;
+  let turnPopListEl = null;
+  let turnPopRows = [];
+  let turnPopTimer = null;
+  // Where the pointer sits on the rail — the flyout centres on that height — and
+  // the one frame of repositioning queued by a move.
+  let turnPopAnchorY = null;
+  let turnPopFrame = null;
+
   // Initialize Mermaid
   if (typeof mermaid !== 'undefined') {
     try { mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' }); } catch {}
@@ -605,6 +623,10 @@ function renderTodoBadges() {
 
     messagesContainer.addEventListener('mouseup', handleCopyOnSelect);
     messagesContainer.addEventListener('click', handleReasoningToggle);
+    // The lit dot follows the reader, so it is recomputed as the list scrolls
+    // and whenever the panel changes height.
+    messagesContainer.addEventListener('scroll', scheduleTurnNavUpdate, { passive: true });
+    window.addEventListener('resize', scheduleTurnNavUpdate);
   }
 
   function handleReasoningToggle(e) {
@@ -1889,6 +1911,8 @@ function renderTodoBadges() {
 
       case 'clearHistory':
         messagesContainer.innerHTML = '';
+        // The rail's dots point into the list that just went away.
+        clearTurns();
         // Drop the streaming target together with the DOM it pointed at: a token
         // still in flight must not keep painting into a detached node.
         currentMessageEl = null;
@@ -2204,12 +2228,407 @@ function renderTodoBadges() {
     }
   }
 
+  /* ---- Turn navigation ---------------------------------------------------- */
+  // One tick per turn down the left gutter of the transcript, the way VS Code's
+  // own chat navigates its requests: the rail holds still while the conversation
+  // scrolls under it, the tick of the turn in view is the lit one, and hovering
+  // the rail opens a flyout listing every turn — a list that scrolls and a click
+  // on any row brings that turn back. The rail lives in #app, not in #messages.
+
+  const TURN_LABEL_CHARS = 70;
+  const TURN_ROW_CHARS = 160;
+  const TURN_POP_WIDTH = 280;
+
+  /** Any message as one line, for labels and the flyout. */
+  function flattenTurnText(value, max) {
+    const flat = String(value || '')
+      .replace(/```[\s\S]*?```/g, ' code ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return flat.length > max ? flat.slice(0, max - 1).trimEnd() + '…' : flat;
+  }
+
+  /** A short name for the turn, used where the whole request will not fit. */
+  function turnLabel(message, index) {
+    return flattenTurnText(message && message.content, TURN_LABEL_CHARS) || 'Turn ' + (index + 1);
+  }
+
+  /** Remember where a turn starts, so the rail can bring it back into view. */
+  function registerTurn(el, message) {
+    const index = turnAnchors.length;
+    el.dataset.turn = String(index);
+    turnAnchors.push({
+      el,
+      label: turnLabel(message, index),
+      row: flattenTurnText(message && message.content, TURN_ROW_CHARS) || 'Turn ' + (index + 1),
+    });
+    renderTurnNav();
+    scheduleTurnNavUpdate();
+  }
+
+  function clearTurns() {
+    turnAnchors = [];
+    turnDots = [];
+    turnNavActive = -1;
+    turnPopRows = [];
+    hideTurnPop();
+    renderTurnNav();
+  }
+
+  /** The rail keeps its ticks in a track, so a long conversation can scroll. */
+  function turnNavTrack() {
+    if (!turnNavEl) return null;
+    if (turnNavTrackEl) return turnNavTrackEl;
+    turnNavEl.textContent = '';
+    const track = document.createElement('div');
+    track.className = 'turn-nav-track';
+    turnNavEl.appendChild(track);
+    turnNavTrackEl = track;
+    return track;
+  }
+
+  /** One tick per turn: the rail is a timeline of the requests. */
+  function drawTurnDot(node, index) {
+    const turn = turnAnchors[index];
+    const total = turnAnchors.length;
+    node.textContent = '';
+    node.dataset.turn = String(index);
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'turn-dot';
+    dot.setAttribute('aria-label', `Turn ${index + 1} of ${total}: ${turn.label}`);
+    dot.title = turn.label;
+    dot.addEventListener('click', () => jumpToTurn(turn.el));
+    node.appendChild(dot);
+  }
+
+  /** One entry per turn, so a scroll position names a whole turn. */
+  function collectTurnDots() {
+    turnDots = [];
+    const track = turnNavTrackEl;
+    if (!track) return;
+    for (let t = 0; t < turnAnchors.length; t++) {
+      const node = track.children[t];
+      if (!node) continue;
+      turnDots.push({ node, dot: node.children[0] || null, el: turnAnchors[t].el });
+    }
+  }
+
+  function renderTurnNav() {
+    if (!turnNavEl) return;
+    const count = turnAnchors.length;
+    // One turn is not a destination: the rail would only say "you are here".
+    if (count < 2) {
+      hideTurnPop();
+      turnNavEl.textContent = '';
+      turnNavTrackEl = null;
+      turnNavEl.style.display = 'none';
+      messagesContainer.classList.remove('with-turn-nav');
+      turnDots = [];
+      turnNavActive = -1;
+      return;
+    }
+    turnNavEl.style.display = 'flex';
+    messagesContainer.classList.add('with-turn-nav');
+    const track = turnNavTrack();
+    if (!track) return;
+    track.textContent = '';
+    for (let i = 0; i < count; i++) {
+      const node = document.createElement('div');
+      node.className = 'turn-node';
+      drawTurnDot(node, i);
+      track.appendChild(node);
+    }
+    collectTurnDots();
+    turnNavEl.classList.toggle('crowded', count > 16);
+    turnNavEl.classList.toggle('dense', count > 48);
+    // An open flyout lists the turns as the rail now has them.
+    if (turnPopEl && turnPopEl.classList.contains('visible')) renderTurnPop();
+    layoutTurnNav();
+    updateTurnNavActive(true);
+  }
+
+  /** Keep the rail inside the transcript box rather than over the composer. */
+  function layoutTurnNav() {
+    if (!turnNavEl || turnNavEl.style.display === 'none') return;
+    const app = document.getElementById('app');
+    if (!app) return;
+    const list = messagesContainer.getBoundingClientRect();
+    const box = app.getBoundingClientRect();
+    turnNavEl.style.top = Math.max(0, list.top - box.top + 6) + 'px';
+    turnNavEl.style.bottom = Math.max(0, box.bottom - list.bottom + 6) + 'px';
+  }
+
+  /** The turn at the top of the viewport is the one the reader is reading. */
+  function entryIndexInView() {
+    if (turnDots.length === 0) return -1;
+    const list = messagesContainer.getBoundingClientRect();
+    const probe = list.top + 8;
+    let index = 0;
+    for (let i = 0; i < turnDots.length; i++) {
+      const el = turnDots[i].el;
+      if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+      if (el.getBoundingClientRect().top <= probe) index = i;
+      else break;
+    }
+    // At the bottom the tail of the last answer is what is on screen, though its
+    // first block is far above: that still belongs to the last entry.
+    const atBottom = messagesContainer.scrollTop + messagesContainer.clientHeight
+      >= messagesContainer.scrollHeight - 4;
+    return atBottom ? turnDots.length - 1 : index;
+  }
+
+  function clearActiveTurnDot() {
+    const previous = turnDots[turnNavActive];
+    if (previous) {
+      if (previous.dot) previous.dot.classList.remove('active');
+      if (previous.node) previous.node.classList.remove('active');
+    }
+    turnNavActive = -1;
+  }
+
+  function updateTurnNavActive(force) {
+    if (!turnNavEl || turnDots.length === 0) return;
+    const index = entryIndexInView();
+    if (index === turnNavActive && !force) return;
+    clearActiveTurnDot();
+    const next = turnDots[index];
+    if (next) {
+      if (next.dot) next.dot.classList.add('active');
+      if (next.node) next.node.classList.add('active');
+    }
+    turnNavActive = index;
+    revealActiveTurn();
+    // An open flyout lights the same turn the rail does.
+    if (turnPopEl && turnPopEl.classList.contains('visible')) {
+      markActiveTurnRow();
+      revealActiveTurnRow();
+    }
+  }
+
+  /** Keep the lit dot inside a rail that had to start scrolling. */
+  function revealActiveTurn() {
+    if (!turnNavEl) return;
+    const entry = turnDots[turnNavActive];
+    if (!entry || !entry.node) return;
+    if (!(turnNavEl.scrollHeight > turnNavEl.clientHeight)) return;
+    const rail = turnNavEl.getBoundingClientRect();
+    const node = entry.node.getBoundingClientRect();
+    const slack = 6;
+    if (node.top < rail.top + slack) turnNavEl.scrollTop -= (rail.top + slack) - node.top;
+    else if (node.bottom > rail.bottom - slack) turnNavEl.scrollTop += node.bottom - (rail.bottom - slack);
+  }
+
+  /** Coalesce scroll bursts into one frame of layout + highlight work. */
+  function scheduleTurnNavUpdate() {
+    if (turnNavFrame !== null) return;
+    turnNavFrame = requestAnimationFrame(() => {
+      turnNavFrame = null;
+      layoutTurnNav();
+      updateTurnNavActive();
+    });
+  }
+
+  /** Bring a turn's question back into view, the way the rail lights it. */
+  function jumpToTurn(el, picked) {
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    // A picked turn settles the choice: the flyout closes even though the row
+    // the reader clicked still holds the focus that would otherwise keep it up.
+    hideTurnPop(picked === true);
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    scheduleTurnNavUpdate();
+  }
+
+  /**
+   * The flyout: every turn as one row of its request, the way VS Code's chat
+   * lists its requests beside the overview rail. The list scrolls, the row of
+   * the turn in view is the lit one, and a click on any row takes the reader
+   * there. One flyout is created on the first hover and reused, so a rail with
+   * a hundred turns never carries a hundred hidden cards.
+   */
+  function ensureTurnPop() {
+    if (turnPopEl) return turnPopEl;
+    const app = document.getElementById('app');
+    if (!app) return null;
+    const pop = document.createElement('div');
+    pop.className = 'turn-nav-pop';
+    // The flyout is a destination of its own, so it stays open under the pointer.
+    pop.addEventListener('mouseenter', cancelHideTurnPop);
+    pop.addEventListener('mouseleave', scheduleHideTurnPop);
+    turnPopListEl = document.createElement('div');
+    turnPopListEl.className = 'turn-nav-pop-list';
+    pop.appendChild(turnPopListEl);
+    app.appendChild(pop);
+    turnPopEl = pop;
+    return pop;
+  }
+
+  /** The rows read as the requests themselves, so a turn is what you pick. */
+  function renderTurnPop() {
+    const pop = ensureTurnPop();
+    if (!pop || !turnPopListEl) return null;
+    turnPopListEl.textContent = '';
+    turnPopRows = [];
+    const total = turnAnchors.length;
+    for (let i = 0; i < total; i++) {
+      const turn = turnAnchors[i];
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'turn-nav-pop-row';
+      row.dataset.turn = String(i);
+      row.textContent = turn.row;
+      row.title = turn.row;
+      row.setAttribute('aria-label', `Go to turn ${i + 1} of ${total}: ${turn.label}`);
+      row.addEventListener('click', () => jumpToTurn(turn.el, true));
+      turnPopListEl.appendChild(row);
+      turnPopRows.push(row);
+    }
+    markActiveTurnRow();
+    return pop;
+  }
+
+  /** The row of the turn in view is the one the reader is on. */
+  function markActiveTurnRow() {
+    for (let i = 0; i < turnPopRows.length; i++) {
+      const row = turnPopRows[i];
+      const on = i === turnNavActive;
+      row.classList.toggle('active', on);
+      if (on) row.setAttribute('aria-current', 'true');
+      else if (typeof row.removeAttribute === 'function') row.removeAttribute('aria-current');
+    }
+  }
+
+  function showTurnPop(event) {
+    const pop = ensureTurnPop();
+    if (!pop) return;
+    // A pointer opened it, so its height is the centre. Opened from the keyboard
+    // there is no pointer: the lit tick names the height instead.
+    turnPopAnchorY = event && typeof event.clientY === 'number' ? event.clientY : null;
+    cancelHideTurnPop();
+    renderTurnPop();
+    pop.classList.add('visible');
+    positionTurnPop();
+    revealActiveTurnRow();
+  }
+
+  /** The middle of the lit tick, for a flyout opened without a pointer. */
+  function activeTickCenterY() {
+    const entry = turnDots[turnNavActive];
+    const node = entry && entry.node;
+    if (!node || typeof node.getBoundingClientRect !== 'function') return null;
+    const box = node.getBoundingClientRect();
+    return box.top + box.height / 2;
+  }
+
+  /**
+   * Beside the rail and centred on the height the pointer is at, kept inside the
+   * panel so a narrow sidebar still shows it. The list opens level with the tick
+   * under the cursor rather than at the top of the rail, which on a long
+   * conversation would put it far from where the reader is pointing.
+   */
+  function positionTurnPop() {
+    const app = document.getElementById('app');
+    if (!turnPopEl || !turnNavEl || !app) return;
+    const box = app.getBoundingClientRect();
+    const rail = turnNavEl.getBoundingClientRect();
+    const width = turnPopEl.offsetWidth || TURN_POP_WIDTH;
+    const boxWidth = box.width || TURN_POP_WIDTH;
+    const boxHeight = box.height || 0;
+    const left = Math.max(0, Math.min(rail.right - box.left + 2, boxWidth - width - 4));
+    const anchor = turnPopAnchorY === null || turnPopAnchorY === undefined
+      ? activeTickCenterY()
+      : turnPopAnchorY;
+    // Measure the whole list, not what the clamp of the previous place let
+    // through, so the centre is the middle of the flyout the reader will see.
+    turnPopEl.style.maxHeight = '';
+    if (turnPopListEl) turnPopListEl.style.maxHeight = '';
+    const height = turnPopEl.offsetHeight || 0;
+    const top = anchor === null
+      ? Math.max(0, Math.min(rail.top - box.top, boxHeight - height - 4))
+      : Math.max(0, Math.min(anchor - box.top - height / 2, boxHeight - height - 4));
+    // The flyout never reaches past the panel: a short sidebar scrolls its rows.
+    const room = Math.max(120, boxHeight - top - 4);
+    turnPopEl.style.left = left + 'px';
+    turnPopEl.style.top = top + 'px';
+    turnPopEl.style.maxHeight = room + 'px';
+    if (turnPopListEl) turnPopListEl.style.maxHeight = Math.max(96, room - 10) + 'px';
+  }
+
+  /** The flyout follows the pointer down the rail, centre to centre. */
+  function followPointerOnRail(event) {
+    if (!event || typeof event.clientY !== 'number') return;
+    turnPopAnchorY = event.clientY;
+    if (!turnPopEl || !turnPopEl.classList.contains('visible')) return;
+    if (turnPopFrame !== null) return;
+    turnPopFrame = requestAnimationFrame(() => {
+      turnPopFrame = null;
+      if (!turnPopEl || !turnPopEl.classList.contains('visible')) return;
+      positionTurnPop();
+      revealActiveTurnRow();
+    });
+  }
+
+  /** Keep the lit row inside a flyout that had to start scrolling. */
+  function revealActiveTurnRow() {
+    const row = turnPopRows[turnNavActive];
+    if (!turnPopListEl || !row) return;
+    if (!(turnPopListEl.scrollHeight > turnPopListEl.clientHeight)) return;
+    const list = turnPopListEl.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const slack = 4;
+    if (box.top < list.top + slack) turnPopListEl.scrollTop -= (list.top + slack) - box.top;
+    else if (box.bottom > list.bottom - slack) turnPopListEl.scrollTop += box.bottom - (list.bottom - slack);
+  }
+
+  function cancelHideTurnPop() {
+    if (turnPopTimer !== null) {
+      clearTimeout(turnPopTimer);
+      turnPopTimer = null;
+    }
+  }
+
+  /** A short grace period, so the pointer can travel from the rail onto the list. */
+  function scheduleHideTurnPop() {
+    cancelHideTurnPop();
+    turnPopTimer = setTimeout(() => {
+      turnPopTimer = null;
+      hideTurnPop();
+    }, 160);
+  }
+
+  function hideTurnPop(force) {
+    cancelHideTurnPop();
+    if (!turnPopEl) return;
+    // A row the reader merely tabbed into is a destination too: keep it on
+    // screen. A row they picked is a decision, so that one closes the flyout.
+    const focus = document.activeElement;
+    if (!force && focus && typeof turnPopEl.contains === 'function' && turnPopEl.contains(focus)) return;
+    turnPopAnchorY = null;
+    turnPopEl.classList.remove('visible');
+  }
+
+  // The whole rail answers the pointer, the way the overview rail in VS Code's
+  // chat does: hover or focus anywhere on it and the list of turns opens, with
+  // the list centred on the height the pointer is at.
+  if (turnNavEl) {
+    turnNavEl.addEventListener('mouseenter', (event) => showTurnPop(event));
+    turnNavEl.addEventListener('mousemove', followPointerOnRail);
+    turnNavEl.addEventListener('mouseleave', scheduleHideTurnPop);
+    turnNavEl.addEventListener('focusin', showTurnPop);
+    turnNavEl.addEventListener('focusout', scheduleHideTurnPop);
+    turnNavEl.addEventListener('keydown', (event) => {
+      if (event && event.key === 'Escape') hideTurnPop();
+    });
+  }
+
   function appendUserMessage(message) {
     clearWelcome();
     const el = document.createElement('div');
     el.className = 'message user';
     el.innerHTML = `<div class="message-content">${formatContent(message.content)}</div>`;
     messagesContainer.appendChild(el);
+    registerTurn(el, message);
     scrollToBottom();
   }
 
@@ -2281,7 +2700,9 @@ function renderTodoBadges() {
       el.innerHTML = renderHistoryBlocks(message);
     }
     messagesContainer.appendChild(el);
-    
+    // Only a request opens a turn: the answer below it is part of the same one.
+    if (message.role === 'user') registerTurn(el, message);
+
     // Render mermaid diagrams in history messages
     renderMermaidDiagrams(el).catch(() => {});
   }

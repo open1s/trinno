@@ -2854,6 +2854,7 @@ function getWebviewHtml(webview: vscode.Webview): string {
 </head>
 <body>
   <div id="app">
+    <div id="turn-nav" class="turn-nav" role="navigation" aria-label="Turn navigation" style="display:none"></div>
     <div id="messages" class="messages"></div>
     <div id="todo-pinned" class="todo-pinned" style="display:none"></div>
     <div id="subagents-pinned" class="subagents-pinned" style="display:none"></div>
