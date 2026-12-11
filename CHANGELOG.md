@@ -3,6 +3,33 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.5] - 2026-12-11
+
+### Fixed
+- **The turn flyout opens from a tick, not from the empty gutter.** Hovering the
+  blank rail between two dots dropped a card under a pointer that had not asked
+  for one; `mouseenter` / `mousemove` now sit on each tick, and the keyboard
+  still opens the list from the rail end to end.
+- **The flyout stays inside the transcript.** It was clamped to the whole panel,
+  so a pointer near the foot of the rail pulled rows down over the composer,
+  where a second copy overlapped the first. It is now clamped between the top
+  and the bottom of the message box, and follows the pointer only within that
+  range.
+- **A long conversation scrolls instead of shrinking its rows.** A column flex
+  list shrinks its items to fit its cap, so twenty turns became twenty rows of
+  14px, each one slicing its own line of text. A row keeps its height
+  (`flex: 0 0 auto`), the list is capped at 320px and scrolls, and the wheel
+  snaps it to a row boundary so no row is ever shown cut in half.
+- **The row text is legible whole.** Rows are sized in whole pixels (18px
+  line-height, 30px plus the 2px gap), and the browser's own `title` tooltips
+  are gone from the ticks and rows — they painted a second grey card on top of
+  the flyout the reader had just opened.
+
+### Changed
+- **The lit tick is easier to see, and the flyout closes on a pick.** The tick of
+  the turn in view is thicker and a little longer, the flyout stays centred on
+  the height the pointer is at, and it hides as soon as a row is clicked.
+
 ## [2.5.4] - 2026-12-11
 
 ### Fixed
