@@ -212,11 +212,18 @@ const spawnedWorkerPids = new Set<number>();
 function spawnWorker(): childProcess.ChildProcess {
   const workerPath = process.env.TRINNO_WORKER_PATH
     || nodePath.resolve(__dirname, '..', '..', 'dist', 'bos', 'worker.js');
+  log.info({
+    executable: process.execPath,
+    workerPath,
+    platform: process.platform,
+    arch: process.arch,
+  }, 'spawning bos worker');
   const proc = childProcess.spawn(process.execPath, [workerPath], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: sanitizeEnv(),
   });
   if (proc.pid !== undefined) {
+    log.info({ pid: proc.pid }, 'bos worker process spawned');
     spawnedWorkerPids.add(proc.pid);
     proc.on('exit', () => spawnedWorkerPids.delete(proc.pid!));
     proc.on('error', () => spawnedWorkerPids.delete(proc.pid!));
@@ -282,7 +289,7 @@ async function spawnOrReuseWorker(): Promise<void> {
   // Without this, a crashed/exited worker leaves workerReady=true and the
   // message pipeline silently hangs (e.g. /compact after an unhandled error).
   proc.on('exit', (code, signal) => {
-    log.warn({ code, signal }, 'bos worker exited');
+    log.warn({ code, signal, pid: proc.pid }, 'bos worker exited');
     if (persistentHandlerProc === proc) {
       if (workerMessageHandler) proc.stdout?.removeListener('data', workerMessageHandler);
       workerMessageHandler = null;
@@ -306,17 +313,21 @@ async function spawnOrReuseWorker(): Promise<void> {
   await new Promise<void>((resolve) => {
     const timeout = setTimeout(() => {
       // Worker started but may have sent ready before we listened
+      log.warn({ pid: proc.pid }, 'bos worker produced no startup output within 5 seconds');
       workerReady = true;
       resolve();
     }, 5000);
     proc.stdout?.once('data', (chunk: Buffer) => {
       clearTimeout(timeout);
       const text = chunk.toString();
-      if (text.includes('"type":"ready"')) {
+      const receivedReady = text.includes('"type":"ready"');
+      log.info({ pid: proc.pid, firstStdoutBytes: chunk.length, receivedReady }, 'bos worker startup output received');
+      if (receivedReady) {
         workerReady = true;
         resolve();
       } else {
         // First data wasn't the ready signal — still mark ready (race with worker)
+        log.warn({ pid: proc.pid }, 'bos worker first output did not contain ready signal');
         workerReady = true;
         resolve();
       }

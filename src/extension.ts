@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as os from 'os';
 import { registerChatPanel } from './chat/panel';
 import { disposeAgent } from './chat/agent';
 import { ensureConfigTemplate } from './chat/settings';
@@ -12,11 +13,22 @@ import {
 } from './bos/infrastructure/ahp';
 import { createModuleLogger } from './bos/infrastructure/logging/logger';
 
-const CONFIG_TOML = require('os').homedir() + '/.bos/conf/config.toml';
+const CONFIG_TOML = os.homedir() + '/.bos/conf/config.toml';
 const log = createModuleLogger('extension');
 
 export function activate(context: vscode.ExtensionContext): void {
+  log.info({
+    platform: process.platform,
+    arch: process.arch,
+    release: os.release(),
+    nodeVersion: process.version,
+    vscodeVersion: vscode.version,
+    extensionMode: context.extensionMode,
+  }, 'activating Trinno');
+
+  log.info('initializing tracing');
   initTracing();
+  log.info('registering chat panel');
   registerChatPanel(context);
 
   // Trinno as a VS Code chat agent (Agents window / participant). No-op on
@@ -54,4 +66,5 @@ export function activate(context: vscode.ExtensionContext): void {
       disposeAgent();
     }
   });
+  log.info('Trinno activation completed');
 }

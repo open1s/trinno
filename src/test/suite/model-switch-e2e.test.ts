@@ -29,7 +29,7 @@ describe('E2E: Model Switch — config propagation to ezbos AgentBuilder', funct
       name: 'test',
       systemPrompt: 'test',
       model: 'nvidia/minimaxai/minimax-m2.7',
-      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      baseUrl: 'https://integrate.api.nvidia.com/v1/',
       apiKey: 'nvapi-test-key',
     });
 

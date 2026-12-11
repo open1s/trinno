@@ -387,7 +387,7 @@ class AgentFactory {
       builder = builder.withModel(config.model);
     }
     if (config.baseUrl) {
-      builder = builder.withBaseUrl(config.baseUrl);
+      builder = builder.withBaseUrl(config.baseUrl.replace(/\/+$/, ''));
     }
     if (config.apiKey) {
       builder = builder.withApiKey(config.apiKey);

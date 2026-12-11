@@ -295,7 +295,14 @@ turns it off; the model then works only from what you send it.
 
 | Key | Default | Description |
 |---|---|---|
-| `level` | `info` | `debug`, `info`, `warn`, `error` |
+| `level` | `error` if unset; the generated config uses `trace` | `trace`, `debug`, `info`, `warn`, `error` |
+
+For startup troubleshooting, set `level = "trace"` in `~/.bos/conf/config.toml`
+and restart VS Code. On Linux, Trinno's log file is
+`~/.trinno/logs/trinno.log` (unless `TRINNO_LOG_DIR` is set; if the directory
+isn't writable, logs fall back to `/tmp/trinno-logs/trinno.log`). Startup
+entries include the OS/runtime versions and worker launch/readiness status;
+they do not include API keys.
 
 #### `[[mcp.servers]]` — MCP tool servers
 
