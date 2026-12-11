@@ -11,7 +11,7 @@ const webviewLog = log.child({ module: 'webview' }, { level: 'debug' });
 import { agentEvents, AgentEvent, sendMessage, cancelGeneration, undoLastAiInsert, initializeAgent, getWelcomeContext, sendToolApproval, sendCompactRequest, sendSlashRequest, requestMcpStatus, requestLspStatus, requestTodoStatus, sendSetWorkspaceRoot, sendClearSession, sendCompactResult, sendRecoverSession, setLastWorkspaceRoot, cancelTool, setApprovalUiCallback, type ApprovalCallback } from './agent';
 import type { ExtToWebViewMessage, WebViewToExtMessage, ChatMessage, FileEntry, QueuedMessage, QueueItemStatus } from './messages';
 import { setApprovalUiVisibilityProbe } from './agent';
-import { createUserMessage, createAssistantMessage } from './messages';
+import { createUserMessage, createAssistantMessage, recordSegment } from './messages';
 import { parseWriteIntent, slugifyPatentTitle } from './write_paper';
 import { extractNotebookContext, insertCellAt, extractEditorSelection, extractNotebookCellSelection, extractWholeFile, extractWholeNotebook } from './context';
 import { resolveCommandFileReference } from './fileReferences';
@@ -1842,9 +1842,9 @@ async function runSkillWrite(type: 'paper' | 'patent', cmd: { title: string; pha
     (tokenMsg) => {
       if (tokenMsg.type === 'token') {
         if (tokenMsg.tokenType === 'ReasoningContent') {
-          currentStreamingMsg!.reasoning += tokenMsg.text;
+          recordSegment(currentStreamingMsg!, 'reasoning', tokenMsg.text);
         } else if (tokenMsg.tokenType === 'Text') {
-          currentStreamingMsg!.content += tokenMsg.text;
+          recordSegment(currentStreamingMsg!, 'text', tokenMsg.text);
         }
       }
       if (chatView) chatView.webview.postMessage(tokenMsg);
@@ -1910,9 +1910,9 @@ async function triggerAutoCompactOnThreshold(retryText: string): Promise<void> {
         chatView?.webview.postMessage(tokenMsg);
         if (currentStreamingMsg && tokenMsg.type === 'token') {
           if (tokenMsg.tokenType === 'ReasoningContent') {
-            currentStreamingMsg.reasoning += tokenMsg.text;
+            recordSegment(currentStreamingMsg, 'reasoning', tokenMsg.text);
           } else if (tokenMsg.tokenType === 'Text') {
-            currentStreamingMsg.content += tokenMsg.text;
+            recordSegment(currentStreamingMsg, 'text', tokenMsg.text);
           } else if (tokenMsg.tokenType === 'Usage') {
             _streamingPromptTokens = tokenMsg.promptTokens ?? 0;
             _streamingCompletionTokens = tokenMsg.completionTokens ?? 0;
@@ -2101,9 +2101,9 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
         }
         if (currentStreamingMsg && tokenMsg.type === 'token') {
           if (tokenMsg.tokenType === 'ReasoningContent') {
-            currentStreamingMsg.reasoning += tokenMsg.text;
+            recordSegment(currentStreamingMsg, 'reasoning', tokenMsg.text);
           } else if (tokenMsg.tokenType === 'Text') {
-            currentStreamingMsg.content += tokenMsg.text;
+            recordSegment(currentStreamingMsg, 'text', tokenMsg.text);
           } else if (tokenMsg.tokenType === 'Usage') {
             _streamingPromptTokens = tokenMsg.promptTokens ?? 0;
             _streamingCompletionTokens = tokenMsg.completionTokens ?? 0;
@@ -2371,9 +2371,9 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
         if (chatView) chatView.webview.postMessage(tokenMsg);
         if (currentStreamingMsg && tokenMsg.type === 'token') {
           if (tokenMsg.tokenType === 'ReasoningContent') {
-            currentStreamingMsg.reasoning += tokenMsg.text;
+            recordSegment(currentStreamingMsg, 'reasoning', tokenMsg.text);
           } else if (tokenMsg.tokenType === 'Text') {
-            currentStreamingMsg.content += tokenMsg.text;
+            recordSegment(currentStreamingMsg, 'text', tokenMsg.text);
           } else if (tokenMsg.tokenType === 'Usage') {
             _streamingPromptTokens = tokenMsg.promptTokens ?? 0;
             _streamingCompletionTokens = tokenMsg.completionTokens ?? 0;
@@ -2529,9 +2529,9 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
       }
       if (currentStreamingMsg && tokenMsg.type === 'token') {
         if (tokenMsg.tokenType === 'ReasoningContent') {
-          currentStreamingMsg.reasoning += tokenMsg.text;
+          recordSegment(currentStreamingMsg, 'reasoning', tokenMsg.text);
         } else if (tokenMsg.tokenType === 'Text') {
-          currentStreamingMsg.content += tokenMsg.text;
+          recordSegment(currentStreamingMsg, 'text', tokenMsg.text);
         } else if (tokenMsg.tokenType === 'Usage') {
           _streamingPromptTokens = tokenMsg.promptTokens ?? 0;
           _streamingCompletionTokens = tokenMsg.completionTokens ?? 0;
@@ -2634,9 +2634,9 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
             chatView?.webview.postMessage(tokenMsg);
             if (currentStreamingMsg && tokenMsg.type === 'token') {
               if (tokenMsg.tokenType === 'ReasoningContent') {
-                currentStreamingMsg.reasoning += tokenMsg.text;
+                recordSegment(currentStreamingMsg, 'reasoning', tokenMsg.text);
               } else if (tokenMsg.tokenType === 'Text') {
-                currentStreamingMsg.content += tokenMsg.text;
+                recordSegment(currentStreamingMsg, 'text', tokenMsg.text);
               } else if (tokenMsg.tokenType === 'Usage') {
                 _streamingPromptTokens = tokenMsg.promptTokens ?? 0;
                 _streamingCompletionTokens = tokenMsg.completionTokens ?? 0;

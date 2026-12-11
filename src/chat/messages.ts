@@ -1,12 +1,22 @@
 import * as vscode from 'vscode';
 
 import type { ChatImage } from '../bos/chat_image.js';
+import { recordSegment as recordSegmentIn, type MessageSegment } from './segments.js';
+
+export type { MessageSegment, MessageSegmentKind } from './segments.js';
 
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   reasoning: string;
+  /**
+   * Stream order of the thinking and writing blocks. `content` and `reasoning`
+   * stay the flat concatenations every other caller reads (context price,
+   * compaction, token estimates); segments only preserve the boundaries so the
+   * transcript renders the way the model actually produced it.
+   */
+  segments?: MessageSegment[];
   toolCalls: ToolCall[];
   timestamp: number;
   status: 'complete' | 'streaming' | 'error';
@@ -142,10 +152,19 @@ export function createAssistantMessage(): ChatMessage {
     role: 'assistant',
     content: '',
     reasoning: '',
+    segments: [],
     toolCalls: [],
     timestamp: Date.now(),
     status: 'streaming',
   };
+}
+
+/**
+ * Record a streamed token in the message's ordered block list, so the webview
+ * can interleave thinking and content in the order the model produced them.
+ */
+export function recordSegment(msg: ChatMessage, kind: MessageSegment['kind'], text: string): void {
+  msg.segments = recordSegmentIn(msg.segments ?? [], kind, text);
 }
 
 export interface ChatHistory {

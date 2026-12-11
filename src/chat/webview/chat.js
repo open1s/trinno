@@ -154,6 +154,12 @@
     content: '',
     reasoning: '',
     reasoningVisible: false,
+    // Thinking and writing blocks in the order the model produced them:
+    // [{ kind: 'reasoning' | 'text', text, el }]. A switch of kind opens a new
+    // block so the two never collapse into one lump at the top of the message.
+    segments: [],
+    segmentKind: null,
+    dirtyTextSeg: null,
     tools: [],
     toolLog: [],
   };
@@ -1880,8 +1886,21 @@ function renderTodoBadges() {
 
       case 'clearHistory':
         messagesContainer.innerHTML = '';
+        // Drop the streaming target together with the DOM it pointed at: a token
+        // still in flight must not keep painting into a detached node.
+        currentMessageEl = null;
+        currentContentEl = null;
+        currentReasoningContentEl = null;
+        currentToolsEl = null;
+        if (textRafId !== null) {
+          cancelAnimationFrame(textRafId);
+          textRafId = null;
+        }
         messageState.content = '';
         messageState.reasoning = '';
+        messageState.segments = [];
+        messageState.segmentKind = null;
+        messageState.dirtyTextSeg = null;
         messageState.tools = [];
         messageState.toolLog = [];
         scrollToBottom();
@@ -2190,6 +2209,28 @@ function renderTodoBadges() {
     scrollToBottom();
   }
 
+  /**
+   * Blocks a stored message renders from, in production order. Messages written
+   * before segments existed only carry the two flat strings, so they fall back to
+   * thinking-then-content exactly as they were recorded.
+   */
+  function messageSegments(message) {
+    if (Array.isArray(message.segments) && message.segments.length > 0) {
+      return message.segments;
+    }
+    const segments = [];
+    if (message.reasoning) segments.push({ kind: 'reasoning', text: message.reasoning });
+    if (message.content) segments.push({ kind: 'text', text: message.content });
+    return segments;
+  }
+
+  function renderSegment(seg) {
+    if (seg.kind === 'reasoning') {
+      return `<div class="reasoning-section"><div class="reasoning-header"> Thinking <span class="reasoning-hint">[click to collapse]</span></div><div class="reasoning-content collapsed">${escapeHtml(seg.text)}</div></div>`;
+    }
+    return `<div class="message-content">${formatContent(seg.text)}</div>`;
+  }
+
   function appendHistoryMessage(message) {
     clearWelcome();
     const el = document.createElement('div');
@@ -2198,10 +2239,10 @@ function renderTodoBadges() {
     if (message.role === 'user') {
       el.innerHTML = `<div class="message-content">${formatContent(message.content)}</div>`;
     } else {
+      const blocks = messageSegments(message).map(renderSegment).join('');
       el.innerHTML = `
-        ${message.reasoning ? `<div class="reasoning-section"><div class="reasoning-header"> Thinking <span class="reasoning-hint">[click to collapse]</span></div><div class="reasoning-content collapsed">${escapeHtml(message.reasoning)}</div></div>` : ''}
+        ${blocks}
         ${message.toolCalls && message.toolCalls.length > 0 ? renderToolLog(message.toolCalls) : ''}
-        <div class="message-content">${formatContent(message.content)}</div>
       `;
     }
     messagesContainer.appendChild(el);
@@ -2324,13 +2365,79 @@ function renderTodoBadges() {
     return html;
   }
 
+  /**
+   * The block a streamed token belongs to. Consecutive tokens of one kind extend
+   * the open block; a switch between thinking and writing starts a new block at
+   * the end of the message, so the transcript reads in production order.
+   */
+  function streamBlock(kind) {
+    if (messageState.segmentKind === kind && messageState.segments.length > 0) {
+      return messageState.segments[messageState.segments.length - 1];
+    }
+    // Close out the block being left: a queued frame belongs to it, not to the
+    // block about to open.
+    flushDirtyText();
+    const el = kind === 'reasoning' ? createReasoningBlock() : createTextBlock();
+    if (currentMessageEl) currentMessageEl.appendChild(el);
+    const seg = { kind, text: '', el };
+    messageState.segments.push(seg);
+    messageState.segmentKind = kind;
+    if (kind === 'reasoning') {
+      currentReasoningContentEl = el.querySelector('.reasoning-content');
+      messageState.reasoningVisible = true;
+    } else {
+      currentContentEl = el;
+    }
+    return seg;
+  }
+
+  /** One thinking block with its own collapse toggle. */
+  function createReasoningBlock() {
+    const section = document.createElement('div');
+    section.className = 'reasoning-section';
+    section.innerHTML = `
+        <div class="reasoning-header">
+          Thinking <span class="reasoning-hint">[click to collapse]</span>
+        </div>
+        <div class="reasoning-content"></div>
+    `;
+    return section;
+  }
+
+  function createTextBlock() {
+    const el = document.createElement('div');
+    el.className = 'message-content';
+    return el;
+  }
+
+  /** Paint the text block that received tokens since the last frame. */
+  function flushDirtyText() {
+    if (textRafId !== null) {
+      cancelAnimationFrame(textRafId);
+      textRafId = null;
+    }
+    const seg = messageState.dirtyTextSeg;
+    messageState.dirtyTextSeg = null;
+    if (!seg || !seg.el) return;
+    seg.el.innerHTML = formatContent(seg.text);
+    renderMermaidDiagrams(seg.el).catch(() => {});
+    scrollToBottom();
+  }
+
+  /** Last rendered writing block of a message element, if it has one. */
+  function lastTextBlockEl(msgEl) {
+    if (!msgEl) return null;
+    const blocks = msgEl.querySelectorAll('.message-content');
+    return blocks.length ? blocks[blocks.length - 1] : null;
+  }
+
   function startAssistantMessage(messageId) {
     if (autoRetryTimer) {
       clearInterval(autoRetryTimer);
       autoRetryTimer = null;
     }
     clearWelcome();
-    trinnoLog('debug', { event: 'startAssistantMessage', messageId, prevIsGenerating: isGenerating, hasMsgEl: !!currentMessageEl, hasContentEl: !!currentContentEl });
+    trinnoLog('debug', { event: 'startAssistantMessage', messageId, prevIsGenerating: isGenerating, hasMsgEl: !!currentMessageEl });
     isGenerating = true;
     // Don't change button if there are queued messages
     if (messageQueue.length === 0) {
@@ -2343,22 +2450,16 @@ function renderTodoBadges() {
     messageState.content = '';
     messageState.reasoning = '';
     messageState.reasoningVisible = false;
+    messageState.segments = [];
+    messageState.segmentKind = null;
+    messageState.dirtyTextSeg = null;
+    currentContentEl = null;
+    currentReasoningContentEl = null;
 
     currentMessageEl = document.createElement('div');
     currentMessageEl.id = messageId;
     currentMessageEl.className = 'message assistant';
-
-    const reasoningSection = document.createElement('div');
-    reasoningSection.className = 'reasoning-section';
-    reasoningSection.style.display = 'none';
-    reasoningSection.innerHTML = `
-        <div class="reasoning-header">
-          Thinking <span class="reasoning-hint">[click to collapse]</span>
-        </div>
-        <div class="reasoning-content collapsed"></div>
-    `;
-    currentMessageEl.appendChild(reasoningSection);
-    currentReasoningContentEl = reasoningSection.querySelector('.reasoning-content');
+    messagesContainer.appendChild(currentMessageEl);
 
     const waitingIndicator = document.createElement('div');
     waitingIndicator.className = 'waiting-indicator';
@@ -2372,21 +2473,9 @@ function renderTodoBadges() {
       wordIdx = (wordIdx + 1 + Math.floor(Math.random() * 3)) % thinkingWords.length;
       if (wordEl) wordEl.textContent = thinkingWords[wordIdx];
     }, 280);
-
-    currentContentEl = document.createElement('div');
-    currentContentEl.className = 'message-content';
-    currentContentEl.style.display = 'none';
-    currentMessageEl.appendChild(currentContentEl);
-    trinnoLog('debug', { event: 'startAssistantMessage.content', messageId, hasContentEl: !!currentContentEl, hasMsgEl: !!currentMessageEl });
-
-    messagesContainer.appendChild(currentMessageEl);
   }
 
   function appendToken(msg) {
-    if (!currentContentEl && !currentReasoningContentEl) {
-      trinnoLog('debug', { event: 'appendToken.DROP', reason: 'no-content-el', tokenType: msg.tokenType });
-      return;
-    }
     if (!currentMessageEl) {
       trinnoLog('debug', { event: 'appendToken.DROP', reason: 'no-msg-el', tokenType: msg.tokenType });
       return;
@@ -2399,28 +2488,32 @@ function renderTodoBadges() {
     let hasVisibleContent = false;
 
     switch (tokenType) {
-      case 'ReasoningContent':
-        ensureReasoningSection();
+      case 'ReasoningContent': {
+        const seg = streamBlock('reasoning');
+        seg.text += text;
         messageState.reasoning += text;
-        if (currentReasoningContentEl) {
-          currentReasoningContentEl.textContent = messageState.reasoning;
+        if (seg.el) {
+          const contentEl = seg.el.querySelector('.reasoning-content');
+          if (contentEl) contentEl.textContent = seg.text;
         }
         hasVisibleContent = messageState.reasoning.length > 0;
         break;
+      }
 
-      case 'Text':
+      case 'Text': {
+        const seg = streamBlock('text');
+        seg.text += text;
         messageState.content += text;
+        messageState.dirtyTextSeg = seg;
         if (textRafId === null) {
           textRafId = requestAnimationFrame(() => {
-            if (!currentContentEl) { textRafId = null; return; }
             textRafId = null;
-            currentContentEl.innerHTML = formatContent(messageState.content);
-            renderMermaidDiagrams(currentContentEl).catch(() => {});
-            scrollToBottom();
+            flushDirtyText();
           });
         }
         hasVisibleContent = messageState.content.length > 0;
         break;
+      }
 
       case 'ToolCall':
         const toolName = text.trim();
@@ -2500,7 +2593,6 @@ function renderTodoBadges() {
         thinkingIntervalId = null;
       }
       waitingIndicator.remove();
-      if (currentContentEl) currentContentEl.style.display = '';
     }
 
     scrollToBottom();
@@ -2661,8 +2753,8 @@ function renderTodoBadges() {
 
     let target = currentContentEl;
     if (!target) {
-      const lastMsg = messagesContainer.querySelector('.message:last-child .message-content');
-      target = lastMsg;
+      const lastMsg = currentMessageEl || messagesContainer.querySelector('.message:last-child');
+      target = lastTextBlockEl(lastMsg) || lastMsg;
     }
     if (target) {
       target.appendChild(promptEl);
@@ -2724,11 +2816,9 @@ function renderTodoBadges() {
     if (!toolsSection) {
       toolsSection = document.createElement('div');
       toolsSection.className = 'tool-section';
-      if (currentContentEl) {
-        currentMessageEl.insertBefore(toolsSection, currentContentEl);
-      } else {
-        currentMessageEl.appendChild(toolsSection);
-      }
+      // Tool cards belong where the turn reached them: after the blocks already
+      // rendered, so a card never jumps above text the model wrote earlier.
+      currentMessageEl.appendChild(toolsSection);
     }
 
     window.__lastApprovalArgs = args;
@@ -2848,7 +2938,7 @@ window.__denyTool = function(id) {
       return;
     }
 
-    const contentEl = msgEl.querySelector('.message-content');
+    const contentEl = lastTextBlockEl(msgEl);
     if (!contentEl) {
       trinnoLog('debug', { event: 'showRateLimited.NO_CONTENT_EL', messageId });
       return;
@@ -2901,24 +2991,13 @@ window.__denyTool = function(id) {
     }
   }
 
-  function ensureReasoningSection() {
-    if (!messageState.reasoningVisible) {
-      messageState.reasoningVisible = true;
-      if (!currentMessageEl) return;
-      const reasoningSection = currentMessageEl.querySelector('.reasoning-section');
-      if (reasoningSection) {
-        reasoningSection.style.display = '';
-        const contentEl = reasoningSection.querySelector('.reasoning-content');
-        if (contentEl) {
-          contentEl.classList.remove('collapsed');
-        }
-      }
-    }
-  }
-
   function addInsertButtons() {
-    if (!currentContentEl) return;
-    const codeBlocks = currentContentEl.querySelectorAll('pre');
+    if (!currentMessageEl) return;
+    const textBlocks = currentMessageEl.querySelectorAll('.message-content');
+    let codeBlocks = [];
+    textBlocks.forEach((el) => {
+      codeBlocks = codeBlocks.concat(Array.from(el.querySelectorAll('pre')));
+    });
     codeBlocks.forEach((block) => {
       if (block.querySelector('.insert-btn')) return;
       const code = block.textContent || '';
@@ -2972,13 +3051,7 @@ window.__denyTool = function(id) {
     addInsertButtons();
 
     // Flush any pending text rAF so the latest buffered tokens are rendered
-    if (textRafId !== null) {
-      cancelAnimationFrame(textRafId);
-      textRafId = null;
-      if (currentContentEl && messageState.content) {
-        currentContentEl.innerHTML = formatContent(messageState.content);
-      }
-    }
+    flushDirtyText();
 
     // Render mermaid diagrams in the completed message
     if (currentMessageEl) {
@@ -2987,6 +3060,9 @@ window.__denyTool = function(id) {
 
     messageState.content = '';
     messageState.reasoning = '';
+    messageState.segments = [];
+    messageState.segmentKind = null;
+    messageState.dirtyTextSeg = null;
     currentMessageEl = null;
     currentContentEl = null;
     currentReasoningContentEl = null;
@@ -3102,8 +3178,8 @@ window.__denyTool = function(id) {
     } else {
       const msgEl = document.getElementById(messageId);
       if (msgEl) {
-        const contentDiv = msgEl.querySelector('.message-content');
-        if (contentDiv) contentDiv.appendChild(retryBtn);
+        const contentDiv = lastTextBlockEl(msgEl) || msgEl;
+        contentDiv.appendChild(retryBtn);
       }
     }
 
@@ -3119,8 +3195,8 @@ window.__denyTool = function(id) {
     const capMsg = document.createElement('div');
     capMsg.className = 'error-banner';
     capMsg.innerHTML = `<span>${escapeHtml(errorText)}</span>`;
-    const contentDiv = msgEl.querySelector('.message-content');
-    if (contentDiv) contentDiv.appendChild(capMsg);
+    const contentDiv = lastTextBlockEl(msgEl) || msgEl;
+    contentDiv.appendChild(capMsg);
   }
 
   function clearWelcome() {
