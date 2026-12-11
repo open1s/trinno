@@ -63,8 +63,36 @@ jobs:
 
       - run: npm run compile
 
+      - name: Verify tag matches package.json version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version v${version}"
+            exit 1
+          fi
+
+      # Open VSX authenticates with the OVSX_PAT secret (the Marketplace side
+      # uses OIDC in vscode_trinno.yml). --skip-duplicate alone still exited 1
+      # on an already-published version, so ask the registry first and skip
+      # before packaging anything.
       - name: Publish to Open VSX
-        run: npx ovsx publish -p ${{ secrets.OVSX_PAT }} --skip-duplicate
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          publisher="$(node -p "require('./package.json').publisher")"
+          name="$(node -p "require('./package.json').name")"
+          code="$(curl -s -o /dev/null -w '%{http_code}' "https://open-vsx.org/api/${publisher}/${name}/${version}")"
+          if [ "${code}" = "200" ]; then
+            echo "Open VSX already has ${publisher}.${name} ${version}; nothing to publish."
+            exit 0
+          fi
+          if [ -z "${OVSX_PAT}" ]; then
+            echo "::error::OVSX_PAT secret is missing; run 'gh secret set OVSX_PAT' first."
+            exit 1
+          fi
+          npx --yes ovsx@1 publish -p "${OVSX_PAT}" --skip-duplicate
 
       - name: Package VSIX
         run: npx @vscode/vsce package --out trinno-research.vsix

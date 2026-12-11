@@ -3,6 +3,28 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.1] - 2026-12-11
+
+### Changed
+- **Marketplace releases no longer carry a personal access token.**
+  `.github/workflows/vscode_trinno.yml` publishes with `vsce publish --oidc`:
+  the job requests a GitHub Actions ID token (`id-token: write`), vsce 4.1.1
+  exchanges it for a short-lived Marketplace token, and the long-lived PAT can
+  be retired. The publisher policy on the Marketplace is bound to provider
+  GitHub Actions, owner `open1s`, repository `trinno`, workflow
+  `vscode_trinno.yml`, so the workflow file name is part of the credential.
+
+### Fixed
+- **The Open VSX job no longer fails on a version that is already there.**
+  `ovsx publish --skip-duplicate` still exited 1 with "already published" when
+  a tag was re-run, which failed the whole CI run and skipped the GitHub
+  release. The job now asks `open-vsx.org` for the exact version first and
+  returns early, and it reports a missing `OVSX_PAT` secret as its own error
+  instead of letting `-p` swallow the next flag.
+- **Both publish jobs check that the pushed tag matches `package.json`**, so a
+  version bump that forgets the tag (or the reverse) fails before anything is
+  uploaded to either registry.
+
 ## [2.5.0] - 2026-12-11
 
 ### Changed
