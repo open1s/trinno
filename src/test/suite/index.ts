@@ -23,6 +23,7 @@ export async function run(): Promise<void> {
 	mocha.addFile(path.resolve(testsRoot, 'prompt-contract.test.js'));
 	mocha.addFile(path.resolve(testsRoot, 'tool-offer.test.js'));
 	mocha.addFile(path.resolve(testsRoot, 'webview-handshake.test.js'));
+	mocha.addFile(path.resolve(testsRoot, 'workspace-gitignore.test.js'));
 
 	return new Promise<void>((resolve, reject) => {
 		mocha.run((failures: number) => {

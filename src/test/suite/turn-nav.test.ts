@@ -160,6 +160,8 @@ interface Harness {
   nodes(): FakeElement[];
   /** Every tick on the rail, in turn order: one per turn. */
   dots(): FakeElement[];
+  /** Fire the window's resize, as a panel that changed height does. */
+  resize(): void;
   /** The row a tick sits in: the pointer opens the flyout only from one of these. */
   tick(index?: number): FakeElement | undefined;
   activeDot(): number;
@@ -285,6 +287,10 @@ function boot(options: { transcriptHeight?: number } = {}): Harness {
     },
     dots() {
       return this.nodes().flatMap(node => node.children.slice());
+    },
+    resize() {
+      (windowListeners['resize'] ?? []).forEach(l => l({}));
+      this.flush();
     },
     tick(index = 0) {
       return this.nodes()[index];
@@ -616,6 +622,26 @@ describe('chat.turn-nav — one tick per turn, and a flyout that lists them all'
       Number.parseInt(chat.popList()?.style['maxHeight'] ?? '0', 10) < Number.parseInt(pop.style['maxHeight'] ?? '0', 10),
       'the rows scroll inside the card'
     );
+  });
+
+  it('moves an open flyout with the panel when the transcript gets shorter', () => {
+    const chat = boot();
+    chat.send(userTurn('first question'));
+    chat.send(userTurn('second question'));
+
+    chat.tick(0)?.dispatch('mouseenter', { clientY: 300 });
+    const pop = chat.pop();
+    assert.ok(pop);
+    assert.strictEqual(pop.style['top'], '180px', 'the card centres on the pointer in a 600px transcript');
+
+    // The composer grew and the transcript now ends at 300px. The card was
+    // clamped to the old foot of the transcript, so it has to be clamped again:
+    // otherwise its rows land on the input box until the pointer moves.
+    chat.list.getBoundingClientRect = () => ({ top: 0, bottom: 300, height: 300, left: 0, right: 400 });
+    chat.resize();
+
+    assert.strictEqual(pop.style['top'], '60px', 'it moves up to stay inside the transcript');
+    assert.strictEqual(pop.style['maxHeight'], '236px', 'and takes the room that is left below it');
   });
 
   it('leaves the browser tooltip off the ticks and rows the flyout already names', () => {

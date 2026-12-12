@@ -151,7 +151,14 @@ describe('code comment policy — generation and review', () => {
         'public API docs',
         '`// SAFETY:` explanations',
       ]) {
-        assert.ok(prompt.includes(rule), 'comment policy missing: ' + rule);
+        // The sentence opens with the rule, so the prompt capitalises it while the
+        // rule here is written the way the policy reads mid-sentence — and the
+        // prompt writes `API` and `SAFETY` in caps. The claim is what the test is
+        // about, not the case it is printed in.
+        assert.ok(
+          prompt.toLowerCase().includes(rule.toLowerCase()),
+          'comment policy missing: ' + rule,
+        );
       }
     }
   });

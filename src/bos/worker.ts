@@ -24,6 +24,7 @@ import { setOnBgExit, cancelBackgroundJob, setOnBgStart } from './infrastructure
 import { SubagentNotification } from './infrastructure/subagent-manager.js';
 import { streamAgent } from './infrastructure/ai/streaming.js';
 import { EzbosError } from '@open1s/ezbos';
+import { ensureBosIgnored } from './infrastructure/gitignore.js';
 import type { ChatImage } from './chat_image.js';
 import { buildChatContent, normalizeChatImages } from './chat_image.js';
 import { getAgentFactory, DEFAULT_CHAT_RUN_SHAPE, type AgentRunShape } from './infrastructure/agent-factory.js';
@@ -222,6 +223,9 @@ function chdirToWorkspace(): void {
     } catch {
       // ignore chdir errors
     }
+    // Agent state is about to land in `<root>/.bos`; a project under git must
+    // not see it as untracked noise.
+    ensureBosIgnored(root);
   }
 }
 

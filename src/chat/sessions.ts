@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as os from 'os';
+import { ensureBosIgnored } from '../bos/infrastructure/gitignore';
 import type { ChatMessage } from './messages';
 
 export interface Session {
@@ -61,6 +62,8 @@ async function ensureSessionsDir(): Promise<void> {
   } catch {
     await vscode.workspace.fs.createDirectory(dirUri);
   }
+  // The folder now holds Trinno state, so keep `.bos` out of the project's git.
+  ensureBosIgnored(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
 }
 
 export async function loadSessionStore(): Promise<SessionStore> {

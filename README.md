@@ -296,6 +296,12 @@ Trinno keeps state under `~/.bos/`:
     └── app.toml     # Trinno-specific MCP servers
 ```
 
+Each project also keeps its own state in `<workspace>/.bos/` — chat sessions, the
+search cache, the run log. Trinno writes `<workspace>/.bos/.gitignore` holding a
+single `*` line the first time it opens the folder, so a project under git never
+sees that state as untracked files; your own `.gitignore` is neither created nor
+edited.
+
 ### Models (`~/.bos/conf/config.toml`)
 
 ```toml

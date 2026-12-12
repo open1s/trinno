@@ -628,7 +628,12 @@ function renderTodoBadges() {
     // The lit dot follows the reader, so it is recomputed as the list scrolls
     // and whenever the panel changes height.
     messagesContainer.addEventListener('scroll', scheduleTurnNavUpdate, { passive: true });
-    window.addEventListener('resize', scheduleTurnNavUpdate);
+    // A shorter panel moves the foot of the transcript, and the open flyout is
+    // clamped to that: it moves with the panel, not with the pointer.
+    window.addEventListener('resize', () => {
+      scheduleTurnNavUpdate();
+      if (turnPopEl && turnPopEl.classList.contains('visible')) positionTurnPop();
+    });
   }
 
   function handleReasoningToggle(e) {
@@ -2356,8 +2361,13 @@ function renderTodoBadges() {
     collectTurnDots();
     turnNavEl.classList.toggle('crowded', count > 16);
     turnNavEl.classList.toggle('dense', count > 48);
-    // An open flyout lists the turns as the rail now has them.
-    if (turnPopEl && turnPopEl.classList.contains('visible')) renderTurnPop();
+    // An open flyout lists the turns as the rail now has them, and keeps to the
+    // room it has: a turn that just arrived makes the card taller, so where the
+    // last one ended no longer says where the transcript ends.
+    if (turnPopEl && turnPopEl.classList.contains('visible')) {
+      renderTurnPop();
+      positionTurnPop();
+    }
     layoutTurnNav();
     updateTurnNavActive(true);
   }

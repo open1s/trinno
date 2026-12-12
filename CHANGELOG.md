@@ -3,6 +3,37 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.6] - 2026-12-12
+
+### Added
+- **A project's `.bos` folder is kept out of git.** Trinno keeps per-project
+  state — sessions, the search cache, the run log — in `<workspace>/.bos`, and a
+  project under version control saw all of it as untracked noise. The first time
+  the panel opens a folder, `ensureBosIgnored` writes
+  `<workspace>/.bos/.gitignore` holding a single `*` line: a `.gitignore`
+  *inside* a folder hides everything below it, present and future, without a
+  recursive rule and without matching anything outside the folder. The project's
+  own `.gitignore` is never created or edited, and the call is idempotent — a
+  file that already carries the rule is left byte-for-byte untouched. Both
+  entry points call it: the panel when it creates the sessions folder, and the
+  worker when it changes into the workspace root. `~/.bos` and a filesystem-root
+  `.bos` are skipped, since those are Trinno's own home rather than a project to
+  annotate. `src/test/suite/workspace-gitignore.test.ts` checks the result
+  against real `git` rather than against the pattern logic — `git add -A` in a
+  scratch repository stages the project's file and nothing from `.bos`.
+
+### Fixed
+- **The turn flyout is clamped again when the room it has changes.** It was
+  positioned when it opened and when a tick was hovered, so a panel that got
+  shorter — or a turn that just arrived and made the card taller — left the card
+  where the old transcript ended, over the composer. A window resize and a
+  rebuilt rail now re-clamp an open flyout, so it moves with the transcript and
+  takes the room actually left below it.
+- **The code-comment prompt test asserts the rule, not its capitalisation.**
+  The policy sentence opens with the rule, so the prompt capitalises it while the
+  test wrote it the way the policy reads mid-sentence; the comparison is now
+  case-insensitive instead of only passing by luck.
+
 ## [2.5.5] - 2026-12-11
 
 ### Fixed

@@ -274,6 +274,8 @@ Trinno 的状态保存在 `~/.bos/` 下：
     └── app.toml     # Trinno 专属的 MCP 服务器
 ```
 
+每个项目还有自己的工作区状态：`<workspace>/.bos/`（会话记录、检索缓存与运行日志）。Trinno 首次写入该目录时会同时生成 `<workspace>/.bos/.gitignore`，内容只有一行 `*`，所以受 git 管理的项目不会把这些状态当成未跟踪文件；你自己的 `.gitignore` 不会被创建或改写。
+
 ### 模型（`~/.bos/conf/config.toml`）
 
 ```toml
