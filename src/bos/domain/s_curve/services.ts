@@ -92,6 +92,21 @@ export class CurveFittingService {
     const firstX = sorted[0]!!.x;
     const span = currentX - firstX;
 
+    // A zero, negative or non-finite latest value would make L <= 0: the stage
+    // detector then divides by it ("NaN% of theoretical max") and the SVG
+    // generator renders an all-NaN path. Fall back to the same neutral curve
+    // the empty case uses.
+    if (!Number.isFinite(currentY) || currentY <= 0) {
+      return {
+        parameters: {
+          L: 300,
+          k: 0.15,
+          t0: now + 3,
+        },
+        estimated: true,
+      };
+    }
+
     return {
       parameters: {
         L: currentY * 1.3,

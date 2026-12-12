@@ -55,7 +55,7 @@ export class SvgCurveGenerator {
     const maxX = lifecycleEnd;
     const maxY = Math.max(sCurve.s1Parameters.L, sCurve.s2Parameters.L) * 1.15;
 
-    if (isNaN(minX) || isNaN(maxX) || isNaN(maxY) || sCurve.s1Parameters.k === 0 || sCurve.s2Parameters.k === 0) {
+    if (isNaN(minX) || isNaN(maxX) || isNaN(maxY) || maxY <= 0 || sCurve.s1Parameters.k === 0 || sCurve.s2Parameters.k === 0) {
       return this.generateErrorSvg(width, height, locale);
     }
 

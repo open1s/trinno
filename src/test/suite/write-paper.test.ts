@@ -444,3 +444,57 @@ describe('write_paper/parseWriteIntent', () => {
     });
   });
 });
+
+describe('write_paper regression: journal/type keywords must not pollute the title', () => {
+  it('strips an explicit "submit to <Journal>" phrase from the title', () => {
+    const cmd = parseWriteCommand('write paper: A Survey of X, submit to Nature');
+    assert.ok(cmd);
+    assert.equal(cmd!.title, 'A Survey of X');
+    assert.equal(cmd!.targetJournal, 'Nature');
+    assert.equal(cmd!.writePath, '05_Deliver/a-survey-of-x.typ');
+  });
+
+  it('strips a Chinese 投稿 phrase from the title', () => {
+    const cmd = parseWriteCommand('写论文：钙钛矿电池综述，投稿到化学学报');
+    assert.ok(cmd);
+    assert.equal(cmd!.title, '钙钛矿电池综述');
+    assert.equal(cmd!.targetJournal, '化学学报');
+  });
+
+  it('keeps a title that merely contains the word "for"', () => {
+    const cmd = parseWriteCommand('write paper: A Method for Biomass Conversion');
+    assert.ok(cmd);
+    assert.equal(cmd!.title, 'A Method for Biomass Conversion');
+  });
+
+  it('returns null when stripping leaves no title', () => {
+    assert.equal(parseWriteCommand('write paper: submit to Nature'), null);
+  });
+});
+
+describe('write_paper regression: "write review paper: <title>" must parse', () => {
+  it('parses the English review-paper colon form with paperType', () => {
+    const cmd = parseWriteCommand('write review paper: Transformer Survey');
+    assert.ok(cmd);
+    assert.equal(cmd!.title, 'Transformer Survey');
+    assert.equal(cmd!.paperType, 'review');
+  });
+
+  it('parses the review-paper preposition form', () => {
+    const cmd = parseWriteCommand('write a review paper on solid-state electrolytes');
+    assert.ok(cmd);
+    assert.equal(cmd!.title, 'solid-state electrolytes');
+    assert.equal(cmd!.paperType, 'review');
+  });
+
+  it('parses the Chinese 综述论文 colon form', () => {
+    const cmd = parseWriteCommand('写综述论文：钙钛矿太阳能电池');
+    assert.ok(cmd);
+    assert.equal(cmd!.title, '钙钛矿太阳能电池');
+    assert.equal(cmd!.paperType, 'review');
+  });
+
+  it('still rejects bare "write review paper" with no title', () => {
+    assert.strictEqual(parseWriteCommand('write review paper'), null);
+  });
+});

@@ -21,12 +21,24 @@ export function parseWriteCommand(text: string): WriteCommand | null {
   const t = text.trim();
   if (!t) return null;
 
-  const { paperType, targetJournal, cleanedText } = extractPaperMeta(t);
+  const { paperType, targetJournal, journalPhrase, journalExplicit } = extractPaperMeta(t);
   const phaseMatch = (s: string) => s.match(/,\s*refer(?:ring)?\s+(?:the\s+)?research\s+([0-9]{2}_\w+)/i);
   const stripPhase = (s: string) => s.replace(/,\s*refer(?:ring)?\s+(?:the\s+)?research\s+[0-9]{2}_\w+/i, '').trim();
   const finalize = (body: string) => {
-    const cleaned = stripPhase(body);
+    let cleaned = stripPhase(body);
     if (!cleaned) return null;
+    // The full-input extraction sees keywords in the prefix ("write review
+    // paper:"), but an explicit journal phrase inside the body ("..., submit
+    // to Nature") must come off the title too. Weak hits (bare "for") are not
+    // stripped: "A Method for Biomass Conversion" is a title, not a journal.
+    if (journalExplicit && journalPhrase) {
+      const escaped = journalPhrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleaned = cleaned
+        .replace(new RegExp(escaped, 'i'), '')
+        .replace(/[,;；，:：\s]+$/, '')
+        .trim();
+      if (!cleaned) return null;
+    }
     const phase = phaseMatch(body)?.[1] ?? '05_Deliver';
     const cmd: WriteCommand = { title: cleaned, phase, writePath: `${phase}/${slugifyPatentTitle(cleaned)}.typ` };
     if (paperType) cmd.paperType = paperType;
@@ -34,8 +46,13 @@ export function parseWriteCommand(text: string): WriteCommand | null {
     return cmd;
   };
 
+  // Optional paper-type word between the article and "paper" so "write review
+  // paper: X" / "write a research paper on X" parse (extractPaperMeta sets
+  // paperType from the same phrase).
+  const optType = '(?:(?:review|research|original)\\s+)?';
+
   // Form 1: "write paper: <title>" / "write a paper: <title>" / "write the paper: <title>" (explicit colon)
-  const withColon = t.match(/^(?:write\s+(?:a\s+|the\s+)?paper|写\s*论文)\s*[:：]\s*(.+)$/i);
+  const withColon = t.match(new RegExp(`^(?:write\\s+(?:a\\s+|the\\s+)?${optType}paper|写\\s*论文)\\s*[:：]\\s*(.+)$`, 'i'));
   if (withColon) return finalize(withColon[1]!.trim());
 
   // Form 2: requires a clear title after the keyword — either:
@@ -45,18 +62,18 @@ export function parseWriteCommand(text: string): WriteCommand | null {
   //       ("as" appears before paper; the next non-space word after paper is the title)
   //   (c) "write paper, <topic>" (comma after keyword is also a clear boundary)
   // A bare "write as paper" with no topic is intentionally rejected — too ambiguous to guess a title.
-  const explicit = t.match(/^(?:write|writing)\s+(?:it\s+)?(?:as\s+)?(?:a\s+|the\s+)?paper\s+(?:on|about|covering|regarding)\s+(.+)$/i);
+  const explicit = t.match(new RegExp(`^(?:write|writing)\\s+(?:it\\s+)?(?:as\\s+)?(?:a\\s+|the\\s+)?${optType}paper\\s+(?:on|about|covering|regarding)\\s+(.+)$`, 'i'));
   if (explicit) {
     const body = explicit[1]!.trim();
     if (body) return finalize(body);
   }
   // "write as paper <topic>" / "write it as a paper <topic>" — "as" appears before paper
-  const asPaper = t.match(/^(?:write|writing)\s+(?:it\s+)?as\s+(?:a\s+|the\s+)?paper\s+(.+)$/i);
+  const asPaper = t.match(new RegExp(`^(?:write|writing)\\s+(?:it\\s+)?as\\s+(?:a\\s+|the\\s+)?${optType}paper\\s+(.+)$`, 'i'));
   if (asPaper) {
     const body = asPaper[1]!.trim();
     if (body) return finalize(body);
   }
-  const comma = t.match(/^(?:write|writing)\s+(?:it\s+)?(?:as\s+)?(?:a\s+|the\s+)?paper\s*,\s*(.+)$/i);
+  const comma = t.match(new RegExp(`^(?:write|writing)\\s+(?:it\\s+)?(?:as\\s+)?(?:a\\s+|the\\s+)?${optType}paper\\s*,\\s*(.+)$`, 'i'));
   if (comma) {
     const body = comma[1]!.trim();
     if (body) return finalize(body);
@@ -64,9 +81,9 @@ export function parseWriteCommand(text: string): WriteCommand | null {
 
   // Form 2b: Chinese — "写论文：<topic>" (colon required, consistent with English Form 1)
   //          "写一篇论文：<topic>" / "写个论文：<topic>" / "把它写成论文：<topic>" / "写成论文：<topic>"
-  //          "请写论文：<topic>"
+  //          "请写论文：<topic>" / "写综述论文：<topic>"
   // Bare "写论文 GDL" is rejected (no colon) — matches the English "no colon returns null" contract.
-  const cn = t.match(/^(?:请)?(?:把(?:它|这(?:篇|个|份)?)?\s*)?(?:写|写成|撰写)\s*(?:成\s*)?(?:一\s*[篇个份]?|这\s*[篇个份]?|个)?\s*论文\s*[:：]\s*(.+)$/);
+  const cn = t.match(/^(?:请)?(?:把(?:它|这(?:篇|个|份)?)?\s*)?(?:写|写成|撰写)\s*(?:成\s*)?(?:一\s*[篇个份]?|这\s*[篇个份]?|个)?\s*(?:综述|评述|研究|原创)?\s*论文\s*[:：]\s*(.+)$/);
   if (cn && cn[1] && cn[1].trim()) return finalize(cn[1].trim());
 
   return null;
@@ -76,10 +93,12 @@ export function parseWriteCommand(text: string): WriteCommand | null {
  * Extract paper type and target journal from a raw input string.
  * Returns cleaned text with type/journal keywords stripped.
  */
-export function extractPaperMeta(input: string): { paperType?: PaperType; targetJournal?: string; cleanedText: string } {
+export function extractPaperMeta(input: string): { paperType?: PaperType; targetJournal?: string; cleanedText: string; journalPhrase?: string; journalExplicit?: boolean } {
   let text = input;
   let paperType: PaperType | undefined;
   let targetJournal: string | undefined;
+  let journalPhrase: string | undefined;
+  let journalExplicit = false;
 
   // Detect paper type: "review paper" / "综述论文"
   const typePatterns: { pattern: RegExp; type: PaperType }[] = [
@@ -98,20 +117,25 @@ export function extractPaperMeta(input: string): { paperType?: PaperType; target
     }
   }
 
-  // Detect target journal: "for <Journal>" / "投 <Journal>" / "发表于 <Journal>" / "<Journal>"
-  // Must appear after a paper reference or at the end
-  const journalPatterns: RegExp[] = [
-    /(?:for|发表于|投(?:稿)?(?:到|至|给)?|submit\s+to)\s+(.+?)(?:[,，]?\s*[:：]\s*|[,，]\s*|$)/i,
-    /[,，]\s*(.+?)\s*[:：]\s/,
+  // Detect target journal. Explicit markers (submit to / 投稿 / 发表于) name a
+  // journal deliberately and in Chinese sit flush against the title with no
+  // space; bare "for" is kept space-separated (\bfor\s+) because it also
+  // occurs inside ordinary titles ("A Method for Biomass Conversion").
+  const journalPatterns: { pattern: RegExp; explicit: boolean }[] = [
+    { pattern: /(?:submit\s+to|发表于|投稿(?:到|至|给)?|投(?=\s))\s*(.+?)(?:[,，]?\s*[:：]\s*|[,，]\s*|$)/i, explicit: true },
+    { pattern: /\bfor\s+(.+?)(?:[,，]?\s*[:：]\s*|[,，]\s*|$)/i, explicit: false },
+    { pattern: /[,，]\s*(.+?)\s*[:：]\s/, explicit: false },
   ];
 
-  for (const jp of journalPatterns) {
-    const m = text.match(jp);
+  for (const { pattern, explicit } of journalPatterns) {
+    const m = text.match(pattern);
     if (m) {
       const candidate = m[1]!.trim();
       // Filter out known false positives (phase dirs, command keywords)
       if (candidate && !/^[0-9]{2}_/.test(candidate) && !/^(?:paper|write|patent)$/i.test(candidate) && candidate.length > 1) {
         targetJournal = candidate;
+        journalPhrase = m[0];
+        journalExplicit = explicit;
         text = text.replace(m[0], m[0].replace(candidate, '').replace(/[,，]\s*$/, '').trim());
         break;
       }
@@ -121,9 +145,10 @@ export function extractPaperMeta(input: string): { paperType?: PaperType; target
   // Post-clean: remove trailing punctuation/whitespace
   text = text.replace(/[,;；，]\s*$/, '').trim();
 
-  const result: { cleanedText: string } & { paperType?: PaperType; targetJournal?: string } = { cleanedText: text };
+  const result: { cleanedText: string; journalExplicit: boolean } & { paperType?: PaperType; targetJournal?: string; journalPhrase?: string } = { cleanedText: text, journalExplicit };
   if (paperType) result.paperType = paperType;
   if (targetJournal) result.targetJournal = targetJournal;
+  if (journalPhrase) result.journalPhrase = journalPhrase;
   return result;
 }
 
