@@ -218,6 +218,10 @@ Agents 窗口是一套独立的 workbench，有自己的扩展宿主；在 VS Co
 
 子智能体**天生只读**（写类工具在它看到之前就被过滤），自动加载 `~/.bos/skills/<name>/SKILL.md` 技能，遇到限流自动重试。
 
+### 项目范围技能（Project-scope）
+
+内置的 `project-scope` 技能教会智能体在修改代码前发现并遵守项目约定。它会读取工作区根目录下的 `MODEL.md`、`AGENTS.md`、`CLAUDE.md`、`.cursorrules` 等约定文件，并将其中的规则应用于后续操作。完整规范见 [docs/agents/project-scope.md](docs/agents/project-scope.md)。
+
 ### 🛟 安全网
 
 - **`/undo`** —— 每次 AI 提示都是一份 jj 快照；撤销可连续多次，重启后依然有效。
@@ -275,6 +279,8 @@ Trinno 的状态保存在 `~/.bos/` 下：
 ```
 
 每个项目还有自己的工作区状态：`<workspace>/.bos/`（会话记录、检索缓存与运行日志）。Trinno 首次写入该目录时会同时生成 `<workspace>/.bos/.gitignore`，内容只有一行 `*`，所以受 git 管理的项目不会把这些状态当成未跟踪文件；你自己的 `.gitignore` 不会被创建或改写。
+
+项目根目录下的 `.skills/` 文件夹用于存放项目级技能（每个子目录一个 `SKILL.md`），`find_skill` 会自动搜索该目录。
 
 ### 模型（`~/.bos/conf/config.toml`）
 
@@ -442,6 +448,7 @@ src/
 - [docs/ariz.md](docs/ariz.md) —— ARIZ-85C 引擎
 - [docs/persona.md](docs/persona.md) —— 人格系统
 - [docs/ahp-minimal-server.md](docs/ahp-minimal-server.md) —— Agents 窗口所需的 AHP 协议面，以及服务端如何被列入清单
+- [docs/agents/project-scope.md](docs/agents/project-scope.md) —— 项目范围技能：如何发现并遵守项目约定
 - [CHANGELOG.md](CHANGELOG.md) —— 版本说明
 
 ## 许可证

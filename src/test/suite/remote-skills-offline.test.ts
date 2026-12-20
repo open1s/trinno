@@ -9,6 +9,10 @@ import {
   loadRemoteSkill,
   loadRemoteSkillsFromBosConfig,
   buildRemoteSkillIndex,
+  scanLocalSkills,
+  searchLocalSkills,
+  loadLocalSkill,
+  workspaceSkillsDir,
 } from '../../bos/infrastructure/remote_skills';
 import { createRemoteSkillTools } from '../../bos/infrastructure/http/remote_skill_tools';
 
@@ -416,5 +420,68 @@ describe('remote-skill-tools', () => {
     const rawSpace = await tool.callback({ query: '   ' });
     assert.ok(rawSpace.startsWith('Error:'));
     assert.match(rawSpace, /query is required/i);
+  });
+});
+
+describe('workspace .skills discovery', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-skills-'));
+
+  after(() => {
+    try { execSync(`rm -rf "${ws}"`); } catch { /* ignore */ }
+  });
+
+  function writeSkill(dir: string, name: string, description: string, body: string): void {
+    const skillDir = path.join(dir, name);
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`);
+  }
+
+  it('workspaceSkillsDir points at <workspaceRoot>/.skills and is null without a root', () => {
+    assert.strictEqual(workspaceSkillsDir('/tmp/proj'), path.join('/tmp/proj', '.skills'));
+    assert.strictEqual(workspaceSkillsDir(undefined), null);
+    assert.strictEqual(workspaceSkillsDir(''), null);
+  });
+
+  it('scanLocalSkills finds a skill in <workspaceRoot>/.skills', () => {
+    writeSkill(path.join(ws, '.skills'), 'ws-probe-skill', 'workspace probe skill', 'Workspace body.');
+    const found = scanLocalSkills(ws).find(s => s.name === 'ws-probe-skill');
+    assert.ok(found, 'workspace .skills entry should be scanned');
+    assert.ok(found!.filePath.startsWith(path.join(ws, '.skills')), `filePath should be inside the workspace .skills dir: ${found!.filePath}`);
+  });
+
+  it('searchLocalSkills matches a workspace .skills entry', () => {
+    const hits = searchLocalSkills('ws-probe-skill', 10, ws);
+    assert.ok(hits.some(h => h.name === 'ws-probe-skill'), 'search should hit the workspace skill');
+  });
+
+  it('loadLocalSkill loads from <workspaceRoot>/.skills', () => {
+    const loaded = loadLocalSkill('ws-probe-skill', ws);
+    assert.ok(loaded, 'loadLocalSkill should find the workspace skill');
+    assert.match(loaded!.content, /Workspace body\./);
+  });
+
+  it('loadLocalSkill without a workspace root does not see workspace skills', () => {
+    // Same name, no workspaceRoot: the home dirs do not contain it, so null.
+    const loaded = loadLocalSkill('ws-probe-skill');
+    assert.strictEqual(loaded, null);
+  });
+
+  it('find_skill tool surfaces workspace .skills entries as local hits', async () => {
+    const findTool = createRemoteSkillTools(ws)[0]!;
+    const raw = await findTool.callback({ query: 'ws-probe-skill' });
+    const parsed = JSON.parse(raw);
+    assert.strictEqual(parsed.success, true);
+    const hit = (parsed.data.results as any[]).find((r: any) => r.name === 'ws-probe-skill');
+    assert.ok(hit, 'find_skill should return the workspace skill');
+    assert.strictEqual(hit.source, 'local');
+  });
+
+  it('load_offline_skill tool loads a workspace .skills entry', async () => {
+    const loadTool = createRemoteSkillTools(ws)[1]!;
+    const raw = await loadTool.callback({ name: 'ws-probe-skill' });
+    const parsed = JSON.parse(raw);
+    assert.strictEqual(parsed.success, true);
+    assert.strictEqual(parsed.data.source, 'local');
+    assert.match(parsed.data.content, /Workspace body\./);
   });
 });

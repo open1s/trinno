@@ -84,21 +84,6 @@ function loadSkillsFromDir(dirPath: string): SkillInfo[] {
   return skills;
 }
 
-function loadSkillsFromHomeDir(): SkillInfo[] {
-  const agentsSkills = loadSkillsFromDir(path.join(os.homedir(), '.agents', 'skills'));
-  const bosSkills = loadSkillsFromDir(path.join(os.homedir(), '.bos', 'skills'));
-
-  // Merge, .bos/skills takes precedence for duplicates
-  const skillMap = new Map<string, SkillInfo>();
-  for (const skill of agentsSkills) {
-    skillMap.set(skill.name, skill);
-  }
-  for (const skill of bosSkills) {
-    skillMap.set(skill.name, skill);
-  }
-  return Array.from(skillMap.values());
-}
-
 function loadSkillForSlashCommand(): SkillInfo[] {
   const sources = [
     path.join(os.homedir(), '.bos', 'commands'),
@@ -115,9 +100,28 @@ function loadSkillForSlashCommand(): SkillInfo[] {
   return Array.from(skillMap.values());
 }
 
-const loadSkillSlashs = loadSkillForSlashCommand();
+/**
+ * Workspace-local skills: `<workspaceRoot>/.skills`, searched FIRST so a
+ * project can add or override skills without touching the home directories.
+ * Resolved lazily — the workspace root is not known at module load.
+ */
+function loadWorkspaceSkills(): SkillInfo[] {
+  const root = getDefaultWorkspaceRoot();
+  if (!root) return [];
+  return loadSkillsFromDir(path.join(root, '.skills'));
+}
 
-const loadedSkills = loadSkillsFromHomeDir();
+/** Home skills merged with workspace skills; workspace wins on name clashes. */
+function allSkillSlashs(): SkillInfo[] {
+  const skillMap = new Map<string, SkillInfo>();
+  for (const skill of loadSkillForSlashCommand()) {
+    skillMap.set(skill.name, skill);
+  }
+  for (const skill of loadWorkspaceSkills()) {
+    skillMap.set(skill.name, skill);
+  }
+  return Array.from(skillMap.values());
+}
 
 function loadAgentsFromBosDir(): SkillInfo[] {
   const agents: SkillInfo[] = [];
@@ -214,7 +218,7 @@ function detectSkillCommand(text: string): { skill: SkillInfo; args: string } | 
   if (!match) return null;
   const cmdName = match[1];
   const args = match[2] || '';
-  const skill = loadSkillSlashs.find(s => s.name === cmdName);
+  const skill = allSkillSlashs().find(s => s.name === cmdName);
   if (!skill) return null;
   return { skill, args };
 }
@@ -249,7 +253,14 @@ const staticSlashCommands = [
   { name: 'recover', description: 'Recover from token limit: trim stale messages and large tool results. Use /recover keep <N>' },
 ];
 
-const allSlashCommands = [...staticSlashCommands, ...loadSkillSlashs.map(s => ({ name: s.name, description: s.description }))];
+// Built lazily: workspace `.skills` entries join the list once a workspace
+// root is known, and a workspace skill overrides a home one of the same name.
+function getAllSlashCommands(): { name: string; description: string }[] {
+  return [
+    ...staticSlashCommands,
+    ...allSkillSlashs().map(s => ({ name: s.name, description: s.description })),
+  ];
+}
 
 class ChatViewProvider implements vscode.WebviewViewProvider {
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -390,7 +401,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       context: getWelcomeContext().context,
       personaName: getChatConfig().persona?.name ?? 'Research Assistant',
       model: selectedModelConfig?.name ?? 'Auto',
-      slashCommands: allSlashCommands,
+      slashCommands: getAllSlashCommands(),
       sessionId: currentSession.id,
       sessionTitle: currentSession.title,
       sessions: sessionStore.sessions,
@@ -1252,7 +1263,7 @@ async function handleHelpCommand(_args: string): Promise<void> {
   for (const cmd of staticSlashCommands) {
     lines.push(`- \`/${cmd.name}\` — ${cmd.description}`);
   }
-  const skillNames = loadedSkills.map(s => `\`/${s.name}\``);
+  const skillNames = allSkillSlashs().map(s => `\`/${s.name}\``);
   if (skillNames.length > 0) {
     lines.push('', '## Custom Skills', '', ...skillNames.map(n => `- ${n}`));
   }

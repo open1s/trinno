@@ -3,6 +3,27 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.7] - 2026-12-13
+
+### Added
+- **Workspace `.skills/` folder is searched by `find_skill`.** A project can
+  now ship its own skills in `<workspace>/.skills/<name>/SKILL.md`; the skill
+  search and load functions (`scanLocalSkills`, `searchLocalSkills`,
+  `loadLocalSkill`) accept an optional `workspaceRoot` and look there first,
+  so a project-level skill overrides a home-level one of the same name.
+- **Project-scope skill documented.** `docs/agents/project-scope.md` describes
+  the built-in skill that teaches agents to discover and respect project
+  conventions (`MODEL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.)
+  before making changes. Both READMEs link to it.
+- **Offline remote-skills test.** `src/test/suite/remote-skills-offline.test.ts`
+  exercises the workspace-first lookup order without network access.
+
+### Changed
+- **`@open1s/ezbos` 2.2.0 → 2.3.0.** Adds `workspaceRoot` option and
+  rate-limit tuning (`rateLimitRetryBackoffSecs`, `rateLimitAutoWait`).
+- README (EN + ZH) updated: project-scope skill section, `.skills/` folder
+  documentation, and doc-link in the reference list.
+
 ## [2.5.6] - 2026-12-12
 
 ### Added

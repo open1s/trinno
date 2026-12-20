@@ -118,6 +118,22 @@ const LOCAL_SKILLS_DIRS = [
   path.join(os.homedir(), '.agents', 'skills'),
 ];
 
+/**
+ * Workspace-local skills live in `<workspaceRoot>/.skills` and are searched
+ * FIRST, so a project can add or override skills without touching the home
+ * directories. Returns null when no workspace root is known.
+ */
+export function workspaceSkillsDir(workspaceRoot?: string): string | null {
+  if (!workspaceRoot) return null;
+  return path.join(workspaceRoot, '.skills');
+}
+
+/** Skill directories in lookup order: workspace `.skills` first, then home. */
+function localSkillsDirs(workspaceRoot?: string): string[] {
+  const ws = workspaceSkillsDir(workspaceRoot);
+  return ws ? [ws, ...LOCAL_SKILLS_DIRS] : LOCAL_SKILLS_DIRS;
+}
+
 export interface LocalSkillEntry {
   name: string;
   description: string;
@@ -125,10 +141,10 @@ export interface LocalSkillEntry {
   tags?: string[];
 }
 
-export function scanLocalSkills(): LocalSkillEntry[] {
+export function scanLocalSkills(workspaceRoot?: string): LocalSkillEntry[] {
   const results: LocalSkillEntry[] = [];
   const visited = new Set<string>();
-  for (const dir of LOCAL_SKILLS_DIRS) {
+  for (const dir of localSkillsDirs(workspaceRoot)) {
     if (!fs.existsSync(dir)) continue;
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
@@ -159,10 +175,10 @@ export function scanLocalSkills(): LocalSkillEntry[] {
   return results;
 }
 
-export function searchLocalSkills(query: string, limit: number): LocalSkillEntry[] {
+export function searchLocalSkills(query: string, limit: number, workspaceRoot?: string): LocalSkillEntry[] {
   const tokens = query.toLowerCase().split(/\s+/).map(t => t.trim()).filter(t => t.length > 0);
   if (tokens.length === 0) return [];
-  const all = scanLocalSkills();
+  const all = scanLocalSkills(workspaceRoot);
   const hits: { entry: LocalSkillEntry; score: number }[] = [];
   for (const skill of all) {
     let score = 0;
@@ -179,7 +195,7 @@ export function searchLocalSkills(query: string, limit: number): LocalSkillEntry
   return hits.slice(0, limit).map(h => h.entry);
 }
 
-export function loadLocalSkill(name: string): { content: string; filePath: string } | null {
+export function loadLocalSkill(name: string, workspaceRoot?: string): { content: string; filePath: string } | null {
   // Confine to skill directories: reject traversal segments before path.join,
   // mirroring the remote-skill address checks (TOOLS call this with model input).
   if (!name || name.length > 512) return null;
@@ -187,7 +203,7 @@ export function loadLocalSkill(name: string): { content: string; filePath: strin
   for (const seg of segs) {
     if (!seg || seg === '.' || seg === '..' || !VALID_SEG.test(seg)) return null;
   }
-  for (const dir of LOCAL_SKILLS_DIRS) {
+  for (const dir of localSkillsDirs(workspaceRoot)) {
     const dirPath = path.join(dir, name);
     if (fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory()) {
       const skillFile = path.join(dirPath, SKILL_FILE);

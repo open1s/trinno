@@ -240,6 +240,10 @@ The master agent can delegate bounded, read-only research tasks to background su
 
 Subagents are **read-only by design** (write tools are filtered out before they see them), load skills from `~/.bos/skills/<name>/SKILL.md`, and retry rate-limited streams automatically.
 
+### Project-scope skill
+
+The built-in `project-scope` skill teaches agents to discover and respect project conventions before making changes. It reads `MODEL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and other convention files from the workspace root, then applies the rules they define. See [docs/agents/project-scope.md](docs/agents/project-scope.md) for the full specification.
+
 ### 🛟 Safety Nets
 
 - **`/undo`** — every AI prompt is a jj snapshot; undo is chainable and survives restarts.
@@ -301,6 +305,8 @@ search cache, the run log. Trinno writes `<workspace>/.bos/.gitignore` holding a
 single `*` line the first time it opens the folder, so a project under git never
 sees that state as untracked files; your own `.gitignore` is neither created nor
 edited.
+
+A `.skills/` folder at the project root holds project-level skills (one `SKILL.md` per sub-directory); `find_skill` searches it automatically.
 
 ### Models (`~/.bos/conf/config.toml`)
 
@@ -468,6 +474,7 @@ src/
 - [docs/ariz.md](docs/ariz.md) — the ARIZ-85C engine
 - [docs/persona.md](docs/persona.md) — personas
 - [docs/ahp-minimal-server.md](docs/ahp-minimal-server.md) — the Agent Host Protocol surface the Agents window needs, plus how a server gets listed
+- [docs/agents/project-scope.md](docs/agents/project-scope.md) — the project-scope skill: how to discover and respect project conventions
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 
 ## License

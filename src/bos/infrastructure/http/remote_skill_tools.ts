@@ -13,7 +13,7 @@ export function createRemoteSkillTools(workspaceRoot: string) {
   const findRemoteSkill = defineTool({
     name: 'find_skill',
     description:
-      'Discover skills by keyword across both local skill directories and remote skill repos. Local: ~/.bos/skills/ and ~/.agents/skills/. Remote: cloned from bos.config.json: skills_registry.skills. Each result\'s "name" is the skill folder/file name — use load_offline_skill to load it. First remote call may clone repos (network); subsequent calls use cache.',
+      'Discover skills by keyword across local skill directories and remote skill repos. Local (searched in order): <workspace>/.skills/, ~/.bos/skills/, ~/.agents/skills/ — a workspace .skills/ entry overrides a home one of the same name. Remote: cloned from bos.config.json: skills_registry.skills. Each result\'s "name" is the skill folder/file name — use load_offline_skill to load it. First remote call may clone repos (network); subsequent calls use cache.',
     parameters: z.object({
       query: z.string().describe('Search query — keywords or tags'),
       limit: z.number().optional().describe('Max hits to return (1-20, default 10)'),
@@ -21,7 +21,7 @@ export function createRemoteSkillTools(workspaceRoot: string) {
     execute: async ({ query, limit: rawLimit }) => {
       try {
         const limit = Math.min(Math.max(rawLimit ?? 10, 1), 20);
-        const localHits = searchLocalSkills(query, limit);
+        const localHits = searchLocalSkills(query, limit, workspaceRoot);
         const results: any[] = localHits.map(h => ({
           name: h.name,
           description: h.description,
@@ -50,7 +50,7 @@ export function createRemoteSkillTools(workspaceRoot: string) {
           count: results.length,
           results,
           hint: results.length === 0
-            ? 'No skills found. Try different keywords, or check that skills are installed in ~/.bos/skills/ or configured in bos.config.json.'
+            ? 'No skills found. Try different keywords, or check that skills are installed in <workspace>/.skills/, ~/.bos/skills/, or configured in bos.config.json.'
             : undefined,
         });
       } catch (e: any) {
@@ -61,19 +61,19 @@ export function createRemoteSkillTools(workspaceRoot: string) {
   const loadRemoteSkillTool = defineTool({
     name: 'load_offline_skill',
     description:
-      'Load a skill by name. Tries local skill directories first (~/.bos/skills/, ~/.agents/skills/), then falls back to remote repos cloned from bos.config.json. Name is the skill folder/file name (e.g. "find-skills").',
+      'Load a skill by name. Tries local skill directories first (<workspace>/.skills/, ~/.bos/skills/, ~/.agents/skills/ — workspace first), then falls back to remote repos cloned from bos.config.json. Name is the skill folder/file name (e.g. "find-skills").',
     parameters: z.object({
       name: z.string().describe('Skill name (e.g. "find-skills", "paper-writer")'),
     }),
     execute: async ({ name }) => {
       try {
-        const local = loadLocalSkill(name);
+        const local = loadLocalSkill(name, workspaceRoot);
         if (local) {
           return ok({ name, filePath: local.filePath, source: 'local', content: local.content });
         }
         const registry = loadRemoteSkillsFromBosConfig();
         if (registry.length === 0) {
-          return err(`Skill "${name}" not found locally and no remote skill registries configured. Check ~/.bos/skills/ or configure bos.config.json.`);
+          return err(`Skill "${name}" not found locally and no remote skill registries configured. Check <workspace>/.skills/, ~/.bos/skills/, or configure bos.config.json.`);
         }
         const result = await loadRemoteSkill(workspaceRoot, name, registry);
         if (result.ok) {
@@ -100,7 +100,7 @@ export function createRemoteSkillTools(workspaceRoot: string) {
   const loadBestRemoteSkill = defineTool({
     name: 'load_best_skill',
     description:
-      'Find and load the best matching skill in one step. Searches local skill directories (~/.bos/skills/, ~/.agents/skills/) and remote repos, picks the highest-scoring match, returns its content. Use this instead of the two-step find → load process.',
+      'Find and load the best matching skill in one step. Searches local skill directories (<workspace>/.skills/, ~/.bos/skills/, ~/.agents/skills/ — workspace first) and remote repos, picks the highest-scoring match, returns its content. Use this instead of the two-step find → load process.',
     parameters: z.object({
       query: z.string().describe('Search keywords to find the most relevant skill'),
     }),
@@ -109,10 +109,10 @@ export function createRemoteSkillTools(workspaceRoot: string) {
         if (!query || query.trim().length === 0) {
           return err('Query is required');
         }
-        const localHits = searchLocalSkills(query, 1);
+        const localHits = searchLocalSkills(query, 1, workspaceRoot);
         if (localHits.length > 0) {
           const best = localHits[0]!;
-          const local = loadLocalSkill(best.name);
+          const local = loadLocalSkill(best.name, workspaceRoot);
           if (local) {
             return ok({
               found: true,

@@ -21,7 +21,7 @@ sidebar panel and Jupyter notebook integration. It is published as
 | **AHP agent host** | Loopback WebSocket server so the VS Code Agents window can drive Trinno | `src/bos/infrastructure/ahp/` |
 | **Chat participant** | `vscode.chat.createChatParticipant` for the Agents window picker | `src/chat/participant.ts`, `src/chat/agent_stream.ts` |
 | **Prompt system** | Typed prompt registry with adherence tiers (L0–L3), drift tests | `src/bos/prompts/` |
-| **Skills** | Markdown-based agent instructions from `~/.trinno/skills/` or BOS skills dir | `src/bos/infrastructure/skills.ts`, `remote_skills.ts` |
+| **Skills** | Markdown-based agent instructions. Discovery order: `<workspace>/.skills/` (workspace-local, wins on name clashes), `~/.bos/skills/`, `~/.agents/skills/`, then remote repos from `bos.config.json`. Found via `find_skill` / `load_offline_skill` / `load_best_skill` and exposed as slash commands | `src/bos/infrastructure/remote_skills.ts`, `src/chat/panel.ts` |
 | **Typst LSP** | Language server for Typst markup cells in Jupyter | `src/bos/infrastructure/lsp/typst_lsp.ts` |
 | **Sandbox** | OS-level command sandboxing (seatbelt/bwrap/appcontainer) | `src/bos/infrastructure/sandbox.ts` |
 | **Auto context** | Per-turn machine-generated context block (editor, git, workspace map) | `src/chat/auto_context.ts`, `src/bos/infrastructure/context/` |
