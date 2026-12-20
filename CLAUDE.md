@@ -13,5 +13,6 @@ This repo uses the following engineering skills:
 - [tdd](./docs/agents/triage-labels.md) — Test-driven development with red-green-refactor
 - [improve-codebase-architecture](./docs/agents/domain.md) — Find refactoring opportunities
 - [zoom-out](./docs/agents/domain.md) — Understand broader context
+- [project-scope](./docs/agents/project-scope.md) — What Trinno is and isn't: capability boundaries, architecture diagram, dependency surface, scope guardrails
 
 See [docs/agents/](./docs/agents/) for configuration details.

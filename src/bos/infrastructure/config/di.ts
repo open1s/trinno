@@ -88,6 +88,10 @@ export async function composeRoot(options: {
 
   const brainOptions: any = {};
   if (options.apiKey) brainOptions.apiKey = options.apiKey;
+  // ezbos 2.3.0: a BrainOS-level workspaceRoot lets the workspace's MODEL.md
+  // tune every agent's sampling (jsbos 4.1.39). Sampling only — never a model
+  // or endpoint.
+  brainOptions.workspaceRoot = workspaceRoot;
   const brain = new BrainOS(brainOptions);
   await brain.start();
 
