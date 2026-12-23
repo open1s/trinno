@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { BrainOS, McpStatusCallback } from '@open1s/ezbos';
 import { McpServerConfig } from './config/toolPermissions.js';
-import { DEFAULT_OUTPUT_TOKENS } from './agent-run-options.js';
+import { DEFAULT_OUTPUT_TOKENS, type FallbackEndpoint } from './agent-run-options.js';
 
 function loadMcpFromConfig(): McpServerConfig[] {
   try {
@@ -48,6 +48,10 @@ export interface AgentConfig {
   toolOutputCap?: number;
   /** Send-side history ceiling in tokens that arms jsbos 4.1.36 ageing (`withContextBudget`); 0 disables. */
   contextBudget?: number;
+  /** Retries after the first attempt on a transient provider failure (`withMaxRetries`). Omit for the engine default. */
+  maxRetries?: number;
+  /** Alternate endpoints tried in order when the primary model call fails (`withFallback`). */
+  fallbacks?: FallbackEndpoint[];
 }
 
 /**
@@ -80,7 +84,8 @@ export const DEFAULT_CHAT_MAX_TOKENS = DEFAULT_OUTPUT_TOKENS;
 export type AgentRunShape = Required<
   Pick<AgentConfig, 'maxSteps' | 'toolOutputCap' | 'contextBudget'>
 > &
-  Required<Pick<AgentConfig, 'maxTokens'>>;
+  Required<Pick<AgentConfig, 'maxTokens'>> &
+  Partial<Pick<AgentConfig, 'maxRetries' | 'fallbacks'>>;
 export const DEFAULT_CHAT_RUN_SHAPE: AgentRunShape = {
   maxSteps: 100,
   toolOutputCap: 16_000,
@@ -122,7 +127,7 @@ const DEFAULT_RESILIENCE: ResilienceConfig = {
 
 const POOL_MAX_SIZE = 16;
 
-function fnv1aHash(text: string): string {
+export function fnv1aHash(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
@@ -151,6 +156,8 @@ class BuilderLru {
       config.toolOutputCap ?? '-',
       config.contextBudget ?? '-',
       config.maxTokens ?? '-',
+      config.maxRetries ?? '-',
+      (config.fallbacks ?? []).map(f => `${f.baseUrl}|${f.model}|${fnv1aHash(f.apiKey ?? '')}`).join(','),
       fnv1aHash(config.systemPrompt),
       fnv1aHash(toolSig),
       fnv1aHash(hookSig),
@@ -412,6 +419,18 @@ class AgentFactory {
     }
     if (typeof config.contextBudget === 'number' && config.contextBudget >= 0) {
       builder = builder.withContextBudget(Math.trunc(config.contextBudget));
+    }
+    // Resilience: retries after the first attempt on a transient provider
+    // failure, then alternate endpoints in order when the primary keeps
+    // failing. Both are opt-in — an absent config leaves the engine's own
+    // retry/fallback behaviour untouched.
+    if (typeof config.maxRetries === 'number' && config.maxRetries >= 0) {
+      builder = builder.withMaxRetries(Math.trunc(config.maxRetries));
+    }
+    for (const fb of config.fallbacks ?? []) {
+      if (fb && fb.baseUrl && fb.model) {
+        builder = builder.withFallback(fb.baseUrl.replace(/\/+$/, ''), fb.model, fb.apiKey);
+      }
     }
 
     for (const server of mcpServers) {

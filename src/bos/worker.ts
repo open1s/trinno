@@ -27,7 +27,7 @@ import { EzbosError } from '@open1s/ezbos';
 import { ensureBosIgnored } from './infrastructure/gitignore.js';
 import type { ChatImage } from './chat_image.js';
 import { buildChatContent, normalizeChatImages } from './chat_image.js';
-import { getAgentFactory, DEFAULT_CHAT_RUN_SHAPE, type AgentRunShape } from './infrastructure/agent-factory.js';
+import { getAgentFactory, DEFAULT_CHAT_RUN_SHAPE, fnv1aHash, type AgentRunShape } from './infrastructure/agent-factory.js';
 import { getModelConfig } from './infrastructure/config/model-config.js';
 import { createSlashCommandRegistry, SlashCommand } from './slash-commands/index.js';
 import { searchMemories, listMemories, addMemory } from '../chat/memory.js';
@@ -1295,7 +1295,7 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
   const existingAgent = activeAgents.get(sessionKey);
   let started: any;
   let isNew = false;
-  const runShapeKey = `${runShape.maxSteps}/${runShape.toolOutputCap}/${runShape.contextBudget}/${runShape.maxTokens ?? '-'}`;
+  const runShapeKey = `${runShape.maxSteps}/${runShape.toolOutputCap}/${runShape.contextBudget}/${runShape.maxTokens ?? '-'}/${runShape.maxRetries ?? '-'}/${(runShape.fallbacks ?? []).map(f => `${f.baseUrl}|${f.model}|${fnv1aHash(f.apiKey ?? '')}`).join(',')}`;
   // Detect model/baseUrl drift so a mid-session switch takes effect immediately.
   // Without this check, the cached `started` retains the model it was built with.
   const modelChanged = !!existingAgent
@@ -1394,7 +1394,12 @@ async function handleChatWithEmit(text: string, context: string | null | undefin
   // the advertised array is rebuilt per request, so the command inspects the
   // live agent when you ask instead of snapshotting every schema each turn.
   (globalThis as any).__TRP_LAST_AGENT = started;
-  (globalThis as any).__TRP_LAST_RUN_SHAPE = { ...runShape };
+  (globalThis as any).__TRP_LAST_RUN_SHAPE = {
+    ...runShape,
+    ...(runShape.fallbacks
+      ? { fallbacks: runShape.fallbacks.map(f => ({ baseUrl: f.baseUrl, model: f.model, ...(f.apiKey ? { apiKey: '[redacted]' } : {}) })) }
+      : {}),
+  };
 
   let userMessage = text;
   if (skillContent) {

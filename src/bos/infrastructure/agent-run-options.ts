@@ -15,6 +15,18 @@ export interface AgentRunOptions {
   contextBudget?: number;
   /** Output-token ceiling for one model response; unset keeps the engine's. */
   maxTokens?: number;
+  /** Retries after the first attempt on a transient provider failure; unset keeps the engine's. */
+  maxRetries?: number;
+  /** Alternate endpoints tried in order when the primary model call fails. */
+  fallbacks?: FallbackEndpoint[];
+}
+
+/** One alternate endpoint the engine tries when the primary model call fails. */
+export interface FallbackEndpoint {
+  baseUrl: string;
+  model: string;
+  /** API key for the fallback endpoint; empty when it needs none. */
+  apiKey?: string;
 }
 
 /**
@@ -29,7 +41,7 @@ export interface AgentRunOptions {
 export const DEFAULT_OUTPUT_TOKENS = 16_384;
 
 interface LimitRule {
-  option: keyof AgentRunOptions;
+  option: Exclude<keyof AgentRunOptions, 'fallbacks'>;
   key: string;
   min: number;
   max: number;
@@ -53,6 +65,9 @@ const RULES: LimitRule[] = [
   // Unset keeps the engine's 4096; only a positive value overrides it, because
   // 0 means "engine default" to nobody and would cap every answer at nothing.
   { option: 'maxTokens', key: 'max_output_tokens', min: 1, max: 1_000_000 },
+  // Retries after the first attempt on a transient provider failure. 0 is
+  // meaningful here — "no retries" — so it is forwarded, not dropped.
+  { option: 'maxRetries', key: 'max_retries', min: 0, max: 10 },
 ];
 
 function readLimit(raw: unknown, min: number, max: number): number | undefined {
@@ -64,6 +79,29 @@ function readLimit(raw: unknown, min: number, max: number): number | undefined {
   return Math.min(max, Math.max(min, Math.trunc(n)));
 }
 
+/**
+ * Parse `[[agent.fallback]]` entries into the shape the engine's `withFallback`
+ * wants. An entry needs a `base_url` and a `model`; anything else is dropped
+ * rather than throwing, matching the hand-edited-TOML tolerance of the rest of
+ * this parser. `api_key` is optional (a local endpoint may need none).
+ */
+export function parseFallbacks(agentBlock: unknown): FallbackEndpoint[] {
+  const block = (agentBlock && typeof agentBlock === 'object' ? agentBlock : {}) as Record<string, unknown>;
+  const raw = block.fallback;
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : [];
+  const out: FallbackEndpoint[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    const baseUrl = typeof e.base_url === 'string' ? e.base_url.trim() : '';
+    const model = typeof e.model === 'string' ? e.model.trim() : '';
+    if (!baseUrl || !model) continue;
+    const apiKey = typeof e.api_key === 'string' && e.api_key.trim() ? e.api_key.trim() : undefined;
+    out.push(apiKey ? { baseUrl, model, apiKey } : { baseUrl, model });
+  }
+  return out;
+}
+
 export function parseAgentRunOptions(agentBlock: unknown): AgentRunOptions {
   const block = (agentBlock && typeof agentBlock === 'object' ? agentBlock : {}) as Record<string, unknown>;
   const options: AgentRunOptions = {};
@@ -72,5 +110,7 @@ export function parseAgentRunOptions(agentBlock: unknown): AgentRunOptions {
     if (value === undefined) continue;
     options[option] = value;
   }
+  const fallbacks = parseFallbacks(agentBlock);
+  if (fallbacks.length > 0) options.fallbacks = fallbacks;
   return options;
 }

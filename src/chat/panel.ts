@@ -11,7 +11,7 @@ const webviewLog = log.child({ module: 'webview' }, { level: 'debug' });
 import { agentEvents, AgentEvent, sendMessage, cancelGeneration, undoLastAiInsert, initializeAgent, getWelcomeContext, sendToolApproval, sendCompactRequest, sendSlashRequest, requestMcpStatus, requestLspStatus, requestTodoStatus, sendSetWorkspaceRoot, sendClearSession, sendCompactResult, sendRecoverSession, setLastWorkspaceRoot, cancelTool, setApprovalUiCallback, type ApprovalCallback } from './agent';
 import type { ExtToWebViewMessage, WebViewToExtMessage, ChatMessage, FileEntry, QueuedMessage, QueueItemStatus } from './messages';
 import { setApprovalUiVisibilityProbe } from './agent';
-import { createUserMessage, createAssistantMessage, recordSegment, recordToolCall } from './messages';
+import { createUserMessage, createAssistantMessage, isEmptyAssistantMessage, recordSegment, recordToolCall } from './messages';
 import { parseWriteIntent, slugifyPatentTitle } from './write_paper';
 import { historyReplayBurst } from './history_replay';
 import { extractNotebookContext, insertCellAt, extractEditorSelection, extractNotebookCellSelection, extractWholeFile, extractWholeNotebook } from './context';
@@ -1533,7 +1533,8 @@ function handleRateLimited(retryAfter: number, error: string): void {
     rateLimitRetryCallback = null;
     if (rateLimitRetryCount >= MAX_RATE_LIMIT_RETRIES) {
       const mid = currentStreamingId;
-      finalizeCurrentMessage();
+      // The error below is attached to this bubble, so keep even an empty one.
+      finalizeCurrentMessage({ keepEmpty: true });
       if (currentQueueId) markQueueError(currentQueueId, `已达到最大重试次数 (${MAX_RATE_LIMIT_RETRIES})。`);
       const savedQueueId2 = currentQueueId;
       currentQueueId = null;
@@ -1603,11 +1604,12 @@ function handleRateLimitedStop(): void {
   if (rateLimitTimer) clearInterval(rateLimitTimer);
   rateLimitTimer = null;
   rateLimitRetryCallback = null;
-  finalizeCurrentMessage();
-  if (chatView && currentStreamingId) {
+  const mid = currentStreamingId;
+  finalizeCurrentMessage({ keepEmpty: true });
+  if (chatView && mid) {
     chatView.webview.postMessage({
       type: 'error',
-      messageId: currentStreamingId,
+      messageId: mid,
       error: '用户取消了重试。',
     } as any);
   }
@@ -1877,6 +1879,10 @@ async function runSkillWrite(type: 'paper' | 'patent', cmd: { title: string; pha
       if (!isGenerating) { processQueue(); }
     },
     (err) => {
+      if (currentStreamingMsg) {
+        currentStreamingMsg.status = 'error';
+        currentStreamingMsg.error = err;
+      }
       finalizeCurrentMessage();
       isGenerating = false;
       currentStreamingId = null;
@@ -2766,13 +2772,24 @@ async function handleUserMessage(text: string, images?: ChatImage[]): Promise<vo
   );
 }
 
-function finalizeCurrentMessage(): void {
+function finalizeCurrentMessage(options?: { keepEmpty?: boolean }): void {
   isGenerating = false;
   currentStreamingId = null;
 
   if (currentStreamingMsg) {
     if (currentStreamingMsg.status !== 'error') {
-      currentStreamingMsg.status = 'complete';
+      if (!options?.keepEmpty && isEmptyAssistantMessage(currentStreamingMsg)) {
+        // A stopped turn that produced nothing is an empty bubble in the
+        // transcript; drop it instead of finalizing it as 'complete'.
+        const removedId = currentStreamingMsg.id;
+        if (currentSession) {
+          const idx = currentSession.messages.findIndex(m => m.id === removedId);
+          if (idx >= 0) currentSession.messages.splice(idx, 1);
+        }
+        chatView?.webview.postMessage({ type: 'message-remove', messageId: removedId } as ExtToWebViewMessage);
+      } else {
+        currentStreamingMsg.status = 'complete';
+      }
     }
     currentStreamingMsg = null;
   }

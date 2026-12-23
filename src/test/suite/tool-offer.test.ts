@@ -120,6 +120,45 @@ describe('parseAgentRunOptions', () => {
     assert.strictEqual(parseAgentRunOptions({ max_output_tokens: 0 }).maxTokens, undefined);
     assert.strictEqual(parseAgentRunOptions({}).maxTokens, undefined);
   });
+
+  it('forwards max_retries, keeping 0 as "no retries"', () => {
+    assert.strictEqual(parseAgentRunOptions({ max_retries: 3 }).maxRetries, 3);
+    // 0 is meaningful here — "do not retry" — so it is forwarded, not dropped.
+    assert.strictEqual(parseAgentRunOptions({ max_retries: 0 }).maxRetries, 0);
+    assert.strictEqual(parseAgentRunOptions({}).maxRetries, undefined);
+  });
+
+  it('clamps max_retries and ignores junk', () => {
+    assert.strictEqual(parseAgentRunOptions({ max_retries: 999 }).maxRetries, 10);
+    assert.strictEqual(parseAgentRunOptions({ max_retries: -1 }).maxRetries, 0);
+    assert.strictEqual(parseAgentRunOptions({ max_retries: 'nope' }).maxRetries, undefined);
+  });
+
+  it('parses [[agent.fallback]] entries, dropping incomplete ones', () => {
+    const options = parseAgentRunOptions({
+      fallback: [
+        { base_url: 'http://a/v1', model: 'm-a', api_key: 'ka' },
+        { base_url: 'http://b/v1', model: 'm-b' },
+        { base_url: 'http://c/v1' }, // no model → dropped
+        { model: 'm-d' }, // no base_url → dropped
+        'junk', // not an object → dropped
+      ],
+    });
+    assert.deepStrictEqual(options.fallbacks, [
+      { baseUrl: 'http://a/v1', model: 'm-a', apiKey: 'ka' },
+      { baseUrl: 'http://b/v1', model: 'm-b' },
+    ]);
+  });
+
+  it('leaves fallbacks unset when the block is absent or empty', () => {
+    assert.strictEqual(parseAgentRunOptions({}).fallbacks, undefined);
+    assert.strictEqual(parseAgentRunOptions({ fallback: [] }).fallbacks, undefined);
+  });
+
+  it('parses a single [agent.fallback] table as one entry', () => {
+    const options = parseAgentRunOptions({ fallback: { base_url: 'http://a/v1', model: 'm-a' } });
+    assert.deepStrictEqual(options.fallbacks, [{ baseUrl: 'http://a/v1', model: 'm-a' }]);
+  });
 });
 
 describe('DEFAULT_CHAT_RUN_SHAPE', () => {

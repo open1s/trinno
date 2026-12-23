@@ -337,7 +337,15 @@ max_iterations = 100          # ReAct steps one run may take
 tool_output_cap = 16000       # chars one tool result may add to the context
 context_budget = 0            # send-side history ceiling in tokens; 0 = off
 # max_output_tokens = 16384   # output-token ceiling per response
+# max_retries = 2             # retries after the first attempt on a transient failure (0–10)
 timeout_seconds = 30
+
+# Alternate endpoints tried in order when the primary model call fails.
+# Each block needs base_url + model; api_key is optional.
+# [[agent.fallback]]
+# base_url = "http://127.0.0.1:11436/v1"
+# model = "nvidia/deepseek-ai/deepseek-v4-pro"
+# api_key = "REPLACE_ME_WITH_YOUR_API_KEY"
 
 [context]
 auto_inject = true            # master switch for the <auto_context> block

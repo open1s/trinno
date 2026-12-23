@@ -75,7 +75,7 @@ sidebar panel and Jupyter notebook integration. It is published as
 
 | Package | Role | Pinned |
 |---------|------|--------|
-| `@open1s/ezbos` ^2.3.0 | Agent runtime (wraps jsbos) | yes |
+| `@open1s/ezbos` ^2.3.1 | Agent runtime (wraps jsbos) | yes |
 | `@open1s/jsbos` (transitive) | LLM orchestration engine | via ezbos |
 | `zod` ^4.6.5 | Tool parameter schemas | yes |
 | `ws` ^8.23.1 | AHP WebSocket transport | yes |

@@ -1908,6 +1908,38 @@ function renderTodoBadges() {
         hideSwitchingIndicator();
         break;
 
+      case 'message-remove': {
+        // The panel dropped a stopped turn that produced nothing at all;
+        // remove its empty bubble and reset the streaming state with it.
+        const removedEl = msg.messageId ? document.getElementById(msg.messageId) : null;
+        if (removedEl) removedEl.remove();
+        if (currentMessageEl && currentMessageEl.id === msg.messageId) {
+          currentMessageEl = null;
+          currentContentEl = null;
+          currentReasoningContentEl = null;
+          currentToolsEl = null;
+        }
+        stopThinking();
+        if (autoRetryTimer) {
+          clearInterval(autoRetryTimer);
+          autoRetryTimer = null;
+        }
+        isGenerating = false;
+        if (messageQueue.length === 0) {
+          sendBtn.disabled = false;
+          sendBtn.textContent = '➤';
+          sendBtn.classList.remove('stop-btn');
+          sendBtn.onclick = sendMessage;
+        }
+        messageState.content = '';
+        messageState.reasoning = '';
+        messageState.segments = [];
+        messageState.segmentKind = null;
+        messageState.dirtyTextSeg = null;
+        messageState.toolsSectionEl = null;
+        break;
+      }
+
       case 'user-message':
         appendUserMessage(msg.message);
         break;

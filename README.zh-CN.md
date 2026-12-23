@@ -311,7 +311,15 @@ max_iterations = 100          # 单轮运行可用的 ReAct 步数
 tool_output_cap = 16000       # 单个工具结果可进入上下文的字符上限
 context_budget = 0            # 发送侧历史上限（token）；0 表示关闭
 # max_output_tokens = 16384   # 单次响应的输出 token 上限
+# max_retries = 2             # 瞬时故障后首次重试之外的重试次数（0–10）
 timeout_seconds = 30
+
+# 主模型调用失败时按顺序尝试的备用端点。
+# 每个块需要 base_url + model；api_key 可选。
+# [[agent.fallback]]
+# base_url = "http://127.0.0.1:11436/v1"
+# model = "nvidia/deepseek-ai/deepseek-v4-pro"
+# api_key = "REPLACE_ME_WITH_YOUR_API_KEY"
 
 [context]
 auto_inject = true            # <auto_context> 块的总开关

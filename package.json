@@ -2,7 +2,7 @@
   "name": "trinno-research",
   "displayName": "Trinno Research Assist",
   "description": "Research assistant with AI-powered capabilities for academic research, patent analysis, and innovation support.",
-  "version": "2.5.7",
+  "version": "2.5.8",
   "publisher": "Open1s",
   "license": "MIT",
   "repository": {
@@ -315,7 +315,7 @@
     "vscode-languageclient": "^12.0.0"
   },
   "dependencies": {
-    "@open1s/ezbos": "^2.3.0",
+    "@open1s/ezbos": "^2.3.1",
     "@vscode/jupyter-extension": "^1.1.1",
     "global-agent": "^4.1.11",
     "i18next": "^26.3.1",

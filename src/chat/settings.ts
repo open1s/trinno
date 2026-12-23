@@ -64,7 +64,15 @@ max_iterations = 100                   # ReAct steps one chat/research run may t
 tool_output_cap = 16000                # max characters one tool result may add to the model context
 context_budget = 0                     # send-side history ceiling in tokens; 0 = off (arms mid-turn ageing when set)
 # max_output_tokens = 8192             # output-token ceiling for one response; unset = Trinno default (16384)
+# max_retries = 2                      # retries after the first attempt on a transient provider failure (0–10); unset = engine default
 timeout_seconds = 30
+
+# Alternate endpoints tried in order when the primary model call fails.
+# Each block needs base_url + model; api_key is optional (a local endpoint may need none).
+# [[agent.fallback]]
+# base_url = "http://127.0.0.1:11436/v1"
+# model = "nvidia/deepseek-ai/deepseek-v4-pro"
+# api_key = "REPLACE_ME_WITH_YOUR_API_KEY"
 
 [context]
 # Automatic context injection. Every chat turn is prefixed with a machine-generated

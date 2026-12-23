@@ -92,4 +92,40 @@ suite('Webview state handshake', () => {
 			);
 		});
 	});
+
+	suite('empty stopped turn removal', () => {
+		const src = readDist(path.join('chat', 'webview', 'chat.js'));
+		const panel = readDist(path.join('chat', 'panel.js'));
+
+		test('the webview removes the bubble and resets streaming state', () => {
+			const branchAt = src.indexOf("case 'message-remove':");
+			assert.ok(branchAt > 0, "chat.js must handle the panel's message-remove");
+			const branch = src.slice(branchAt, branchAt + 1200);
+			assert.ok(branch.includes('removedEl.remove()'), 'the empty bubble must be removed');
+			assert.ok(branch.includes('currentMessageEl = null'), 'the current message reference must be cleared');
+			assert.ok(branch.includes('isGenerating = false'), 'the webview must leave the generating state');
+			assert.ok(branch.includes("sendBtn.onclick = sendMessage"), 'the send button must return to send');
+		});
+
+		test('the panel drops an empty turn and tells the webview to remove it', () => {
+			const finalizeAt = panel.indexOf('function finalizeCurrentMessage');
+			assert.ok(finalizeAt > 0, 'panel must own finalizeCurrentMessage');
+			const finalize = panel.slice(finalizeAt, finalizeAt + 900);
+			assert.ok(
+				finalize.includes('isEmptyAssistantMessage') && finalize.includes("type: 'message-remove'"),
+				'an empty finalize must post message-remove'
+			);
+			assert.ok(
+				finalize.includes('keepEmpty'),
+				'callers that attach an error to the bubble must be able to keep it'
+			);
+		});
+
+		test('rate-limit errors keep the bubble they are attached to', () => {
+			assert.ok(
+				panel.includes('finalizeCurrentMessage({ keepEmpty: true })'),
+				'rate-limit error paths must not drop the bubble the error banner attaches to'
+			);
+		});
+	});
 });

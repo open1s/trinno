@@ -49,6 +49,7 @@ export type ExtToWebViewMessage =
   | { type: 'error'; messageId: string; error: string }
   | { type: 'welcome'; context: NotebookContext | null; personaName: string; model?: string }
   | { type: 'streaming-start'; messageId: string }
+  | { type: 'message-remove'; messageId: string }
   | { type: 'user-message'; message: ChatMessage }
   | { type: 'history-message'; message: ChatMessage }
   | { type: 'clearHistory' }
@@ -157,6 +158,15 @@ export function createAssistantMessage(): ChatMessage {
     timestamp: Date.now(),
     status: 'streaming',
   };
+}
+
+/**
+ * True when a stopped turn produced nothing at all: no text, no reasoning, no
+ * tool calls. Such a message is an empty bubble in the transcript — the panel
+ * drops it on cancel instead of finalizing it as 'complete'.
+ */
+export function isEmptyAssistantMessage(msg: ChatMessage): boolean {
+  return !msg.content.trim() && !(msg.reasoning ?? '').trim() && msg.toolCalls.length === 0;
 }
 
 /**

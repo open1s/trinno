@@ -3,6 +3,32 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.8] - 2026-12-23
+
+### Added
+- **`[agent] max_retries` and `[[agent.fallback]]` endpoints.** `max_retries`
+  (0–10, `0` = no retries) is forwarded to the engine's `withMaxRetries`, and
+  each `[[agent.fallback]]` table (`base_url` + `model`, optional `api_key`)
+  adds an endpoint tried in order when the primary call keeps failing. The
+  builder cache and the worker's run-shape key include both, so editing either
+  rebuilds the agent, and fallback ordering is part of the key.
+- **`/context` reports the full run shape** including retries and fallbacks;
+  fallback keys are redacted.
+
+### Changed
+- **`@open1s/ezbos` 2.3.1** (wraps jsbos 4.1.49, up from 4.1.47). No API changes;
+  jsbos gains a finite execution budget, deterministic loop detection and
+  bounded recovery underneath the existing agent run shape.
+- README (EN + ZH), `USER_GUIDE.md` and the shipped config template document
+  `max_retries` and `[[agent.fallback]]`.
+
+### Fixed
+- **Stopping a turn that produced nothing no longer leaves an empty bubble.**
+  `finalizeCurrentMessage` drops a message with no text, reasoning or tool
+  calls and tells the webview to remove it; error paths (rate-limit max
+  retries, cancel-retry) keep the bubble so the error banner and Retry button
+  still attach to it.
+
 ## [2.5.7] - 2026-12-13
 
 ### Added

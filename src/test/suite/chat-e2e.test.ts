@@ -107,6 +107,28 @@ suite('E2E: Chat Message Flow', () => {
 		assert.strictEqual(parsed[1]?.role, 'assistant');
 		assert.strictEqual(parsed[1]?.content, 'Hi there!');
 	});
+
+	test('a stopped turn that produced nothing is empty; any output is not', async () => {
+		const { createAssistantMessage, isEmptyAssistantMessage } = await import('../../chat/messages');
+
+		const fresh = createAssistantMessage();
+		assert.strictEqual(isEmptyAssistantMessage(fresh), true);
+		// Whitespace-only streaming output is still an empty bubble.
+		fresh.content = '  \n\t ';
+		assert.strictEqual(isEmptyAssistantMessage(fresh), true);
+
+		const withText = createAssistantMessage();
+		withText.content = 'answer';
+		assert.strictEqual(isEmptyAssistantMessage(withText), false);
+
+		const withReasoning = createAssistantMessage();
+		withReasoning.reasoning = 'thinking';
+		assert.strictEqual(isEmptyAssistantMessage(withReasoning), false);
+
+		const withTool = createAssistantMessage();
+		withTool.toolCalls.push({ name: 'search', status: 'done', result: 'ok' });
+		assert.strictEqual(isEmptyAssistantMessage(withTool), false);
+	});
 });
 
 suite('E2E: Chat Retry Cap', () => {

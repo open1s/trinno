@@ -237,7 +237,19 @@ you leave out keeps the default shown; a key you set overrides it.
 | `tool_output_cap` | `16000` | Characters one tool result may add to the model context. `0` reads as unset, so Trinno's 16000 stays in force; raise the number instead of uncapping it. |
 | `context_budget` | `0` | Send-side history ceiling in tokens. `0` = off; a positive value arms mid-turn ageing for a small model window. |
 | `max_output_tokens` | *(unset → `16384`)* | Output-token ceiling for one response. Unset uses Trinno's 16384. |
+| `max_retries` | *(unset → engine default)* | Retries after the first attempt on a transient provider failure (range 0–10; `0` means no retries). |
 | `timeout_seconds` | `30` | Per-step timeout in seconds |
+
+Alternate endpoints can be listed as `[[agent.fallback]]` tables; they are tried
+in order when the primary model call keeps failing. Each block needs `base_url`
+and `model`; `api_key` is optional (a local endpoint may need none):
+
+```toml
+[[agent.fallback]]
+base_url = "http://127.0.0.1:11436/v1"
+model = "nvidia/deepseek-ai/deepseek-v4-pro"
+api_key = "REPLACE_ME_WITH_YOUR_API_KEY"
+```
 
 `/context` prints the run shape in force (`steps · tool-output cap · context
 budget · output tokens`) together with the tool offer, so you can confirm a
