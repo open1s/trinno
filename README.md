@@ -23,7 +23,7 @@ Most AI assistants stop at "here are some search results." Trinno carries the wo
 **Trinno in 30 seconds:**
 
 - 🔍 **Real prior art, not hallucinations** — `/search` queries Google Patents, USPTO PatentsView, OpenAlex, Crossref and Semantic Scholar in parallel (English + Chinese at once); `/download` races 12 open sources to land the actual PDF in `06_References/`.
-- 🧠 **TRIZ built in, not bolted on** — a verified 39×39 contradiction matrix, the 40 inventive principles, Su-Field models, ARIZ-85C, ideality scoring, and S-curve + Hype Cycle analysis. Each is one slash command away.
+- 🧠 **TRIZ built in, not bolted on** — a verified 39×39 contradiction matrix, the 40 inventive principles, Su-Field models, proof-carrying ARIZ-85C, ideality scoring, and S-curve + Hype Cycle analysis. Each is one slash command away.
 - ✍️ **Documents that write themselves** — the agent drafts patents and papers incrementally, one anchored section at a time, and every citation must point to a file it actually downloaded. No phantom references.
 - 🔁 **Research that runs itself** — AutoResearch loops *propose → act → evaluate → ratchet* on your hypothesis, logs every experiment, and reverts failures with jj-backed undo.
 - 👁 **It knows where you are** — every turn is auto-injected with your editor state, git status, project instructions, the current time and the active persona. Expand the tip above any answer to see exactly what was sent.
@@ -182,11 +182,13 @@ already in the chat pane.
 | `/contradiction` | 39×39 contradiction matrix (rebuilt from cross-verified sources, 623 populated cells) with the canonical Altshuller recommendations |
 | `/principles` | The 40 inventive principles, searchable, with canonical examples |
 | `/su-field` | Substance-Field modelling for harmful / insufficient interactions |
-| `/ariz` | The full ARIZ-85C algorithm: problem → contradictions → Su-Field → physical contradiction → solution plan |
+| `/ariz` | The full ARIZ-85C algorithm: problem → contradictions → Su-Field → physical contradiction → solution plan, closed by a proof certificate |
 | `/ideality` | Benefit / cost / harm scoring of candidate solutions |
 | `/s-curve` | Technology maturity stage, TRL assessment, and an SVG chart with a Gartner Hype Cycle overlay |
 
 The deterministic engines behind these tools are pure, tested TypeScript — the LLM narrates their findings, it does not invent them.
+
+**Proof-carrying ARIZ.** An ARIZ pass is not trusted because it reads well. A pure checker re-reads the finished analysis and discharges ten obligations — all 8 stages walked in order, a technical contradiction stated as two distinct parameters in 1-39, every cited principle traceable to the real matrix cell (or to a keyword match the problem statement supports), the IFR and the physical contradiction in their ideal form, the four separation principles, a Su-Field class consistent with the components supplied, the ideality rule, and a first experiment with a measurable acceptance test. Each obligation is `proved`, `unproved` (an input the analyst still owes) or `refuted`, and the verdict is the worst of the three. `/ariz` prints the certificate, `triz_ariz` returns it as `proof`, and an AI narrative that cites a parameter or principle outside the certified set is discarded instead of shown. See [docs/ariz.md](docs/ariz.md).
 
 ### ✍️ Paper & Patent Writing
 
@@ -260,7 +262,7 @@ The built-in `project-scope` skill teaches agents to discover and respect projec
 | `/contradiction <improving> vs <worsening>` | TRIZ contradiction matrix analysis | `/c`, `/contra` |
 | `/principles [search <kw>\|list\|<n>]` | Browse / search the 40 inventive principles | `/p`, `/princ` |
 | `/su-field <s1> <s2> <field> [harmful\|insufficient]` | Substance-Field model analysis | `/sf`, `/sufield` |
-| `/ariz [<improving> vs <worsening>:] <problem>` | Run the ARIZ-85C inventive problem-solving algorithm | `/az` |
+| `/ariz [<improving> vs <worsening>:] <problem>` | Run the ARIZ-85C inventive problem-solving algorithm and print its proof obligations | `/az` |
 | `/ideality benefits: … costs: … harms: …` | Evaluate system ideality | `/i`, `/ideal` |
 | `/s-curve <tech> <metric> [TRL n]` | Maturity analysis, S-curve + Hype Cycle SVG | `/sc`, `/scurve` |
 | `/download <DOI\|arXiv\|PMID\|URL>` | Race 12 sources for the PDF → `06_References/` | `/d`, `/dl`, `/get` |

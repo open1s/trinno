@@ -1,6 +1,7 @@
 import { describe, it } from 'mocha';
 import { strict as assert } from 'assert';
 import { ArizEngine } from '../../bos/domain/ariz/engine.js';
+import { checkArizNarrative, checkArizProof } from '../../bos/domain/ariz/proof.js';
 import { PrincipleEngine } from '../../bos/domain/principle/services.js';
 import { SuFieldAnalysisService } from '../../bos/domain/solution/su_field_service.js';
 
@@ -294,5 +295,126 @@ describe('regressions: gh issues #1 and #2', () => {
     assert.ok(text.includes('_Analysis cancelled._'));
     assert.ok(!text.includes('late narrative'));
     assert.equal(written.length, 0);
+  });
+});
+
+describe('ARIZ proof obligations', () => {
+  const full = {
+    problem: 'Reduce drone frame weight without losing stiffness',
+    system: 'quadcopter frame',
+    tool: 'carbon arm',
+    product: 'frame',
+    field: 'mechanical',
+    improvingParameter: 1,
+    worseningParameter: 2,
+  };
+
+  it('certifies a complete analysis as proved and names every obligation', () => {
+    const proof = checkArizProof(engine.build(full));
+    assert.equal(proof.verdict, 'proved');
+    assert.deepEqual(
+      proof.obligations.map(o => o.id),
+      [
+        'stages_complete', 'contradiction_pair', 'principles_certified', 'ifr_self',
+        'physical_contradiction', 'separation_cover', 'sufield_consistent', 'ideality_rule', 'plan_measurable',
+      ],
+    );
+    for (const o of proof.obligations) {
+      assert.equal(o.status, 'proved', o.id + ': ' + o.evidence);
+      assert.ok(o.evidence.length > 0, o.id + ' carries evidence');
+    }
+  });
+
+  it('leaves missing inputs unproved rather than claiming a proof', () => {
+    const proof = checkArizProof(engine.build({ problem: 'reduce weight of a drone frame' }));
+    assert.equal(proof.verdict, 'unproved');
+    const byId = new Map(proof.obligations.map(o => [o.id, o] as const));
+    assert.equal(byId.get('contradiction_pair')!.status, 'unproved');
+    assert.equal(byId.get('physical_contradiction')!.status, 'unproved');
+    assert.equal(byId.get('sufield_consistent')!.status, 'unproved');
+    assert.equal(byId.get('stages_complete')!.status, 'proved');
+    assert.equal(byId.get('ideality_rule')!.status, 'proved');
+  });
+
+  it('refutes a principle that is not in the claimed matrix cell', () => {
+    const result = engine.build({ problem: 'x', improvingParameter: 1, worseningParameter: 3 });
+    const tampered = {
+      ...result,
+      principles: [{ index: 1, name: 'Segmentation', description: 'x', rationale: 'Contradiction matrix cell (1 vs 3)' }],
+    };
+    const proof = checkArizProof(tampered);
+    const trace = proof.obligations.find(o => o.id === 'principles_certified')!;
+    assert.equal(proof.verdict, 'refuted');
+    assert.equal(trace.status, 'refuted');
+    assert.ok(trace.evidence.includes('#1'), trace.evidence);
+  });
+
+  it('refutes a Su-Field class inconsistent with the supplied components', () => {
+    const result = engine.build(full);
+    const tampered = { ...result, suField: { ...result.suField!, type: 'incomplete' as const } };
+    const proof = checkArizProof(tampered);
+    assert.equal(proof.verdict, 'refuted');
+    assert.equal(proof.obligations.find(o => o.id === 'sufield_consistent')!.status, 'refuted');
+  });
+
+  it('treats a blank Su-Field component as missing, like the service does', () => {
+    const proof = checkArizProof(engine.build({ ...full, field: '   ' }));
+    const su = proof.obligations.find(o => o.id === 'sufield_consistent')!;
+    assert.equal(su.status, 'proved', su.evidence);
+    assert.ok(su.evidence.includes('incomplete'), su.evidence);
+  });
+
+  it('accepts a narrative that stays inside the certified sources and rejects one that does not', () => {
+    const result = engine.build({ problem: 'x', improvingParameter: 1, worseningParameter: 3 });
+    assert.deepEqual(
+      checkArizNarrative(result, 'Contradiction parameter #1 vs parameter #3; try principle #15.'),
+      [],
+    );
+    const violations = checkArizNarrative(result, 'Try principle #40 instead; parameter #9 is the real driver.');
+    assert.ok(violations.some(v => v.includes('principle #40')), violations.join('; '));
+    assert.ok(violations.some(v => v.includes('parameter #9')), violations.join('; '));
+    // Chinese narratives are held to the same contract.
+    assert.deepEqual(checkArizNarrative(result, '矛盾是参数 #1 与参数 #3，可尝试原理15。'), []);
+    const zh = checkArizNarrative(result, '建议采用原理40，它针对参数9。');
+    assert.ok(zh.some(v => v.includes('原理40')), zh.join('; '));
+    assert.ok(zh.some(v => v.includes('参数9')), zh.join('; '));
+    const proof = checkArizProof(result, 'Try principle #40 instead.');
+    assert.equal(proof.verdict, 'refuted');
+    assert.equal(proof.obligations.find(o => o.id === 'narrative_grounded')!.status, 'refuted');
+  });
+
+  it('triz_ariz returns the proof and discards an ungrounded narrative', async () => {
+    const { createTrizTools } = require('../../bos/infrastructure/http/triz_tools');
+    const fake = { analyzeAriz: async () => 'Follow principle #40.' };
+    const tools = createTrizTools(new PrincipleEngine(), new SuFieldAnalysisService(), {}, {}, fake);
+    const ariz = tools.find((t: { name: string }) => t.name === 'triz_ariz')!;
+    const out = JSON.parse(await ariz.callback({ problem: 'x', improvingParameter: 1, worseningParameter: 3 }));
+    assert.equal(out.data.aiNarrative, null);
+    assert.ok(out.data.notes.some((n: string) => n.includes('rejected as ungrounded')));
+    assert.equal(out.data.proof.verdict, 'unproved');
+    assert.equal(out.data.proof.obligations.find((o: { id: string }) => o.id === 'principles_certified').status, 'proved');
+  });
+
+  it('/ariz prints the proof obligations and saves the certificate', async () => {
+    const { arizCommand } = require('../../bos/slash-commands/ariz');
+    const written: Array<{ data: Record<string, unknown> }> = [];
+    const tokens: string[] = [];
+    const deps = {
+      principleEngine: new PrincipleEngine(),
+      suFieldService: new SuFieldAnalysisService(),
+      phaseWriter: { write: (x: { phase: string; name: string; data: Record<string, unknown> }) => { written.push(x); return { filePath: '/tmp/x.json' }; } },
+    };
+    await arizCommand.execute(
+      '1 vs 3: light but stiff frame',
+      deps,
+      (type: string, data: { text?: string }) => { if (type === 'token') tokens.push(data.text ?? ''); },
+      new AbortController().signal,
+    );
+    const text = tokens.join('');
+    assert.ok(text.includes('### Proof obligations — verdict: unproved'), text.slice(-300));
+    assert.ok(text.includes('`principles_certified` (proved)'));
+    const proof = written[0]!.data.proof as { verdict: string; obligations: unknown[] };
+    assert.equal(proof.verdict, 'unproved');
+    assert.ok(proof.obligations.length >= 9);
   });
 });

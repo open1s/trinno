@@ -19,6 +19,7 @@ import { getParameterByIndex } from '../../domain/principle/parameters.js';
 import type { ExtractedDataPoint } from '../s_curve/ai_data_extractor.js';
 import type { TRLLevel } from '../../domain/s_curve/value_objects.js';
 import { ArizEngine } from '../../domain/ariz/engine.js';
+import { checkArizNarrative, checkArizProof } from '../../domain/ariz/proof.js';
 import {
   MATRIX_FILE_REL_PATH,
   appendMatrixRows,
@@ -482,7 +483,7 @@ export function createTrizTools(
   const ariz = defineTool({
     name: 'triz_ariz',
     description:
-      'Run the ARIZ-85C inventive problem-solving algorithm step by step. Returns the 8 ARIZ stages (mini-problem, technical contradiction, IFR, physical contradiction, separation principles, Su-Field + 76 standard solutions, ideality, plan) with deterministic findings, always - the AI narrative is an addition, never a requirement. Parameters are validated: an index outside 1-39 is ignored and reported, and an empty matrix cell falls back to keyword principles instead of returning nothing. Supply tool/product/field (all three for the full 76-solution class; any one still produces an incomplete-class model) for a Su-Field model. Cancellable.',
+      'Run the ARIZ-85C inventive problem-solving algorithm step by step. Returns the 8 ARIZ stages (mini-problem, technical contradiction, IFR, physical contradiction, separation principles, Su-Field + 76 standard solutions, ideality, plan) with deterministic findings, always - the AI narrative is an addition, never a requirement. Returns `proof`: machine-checkable proof obligations (verdict proved/unproved/refuted, each with its evidence) re-checked independently of the engine; an AI narrative citing a parameter or principle outside the certified set is discarded. Parameters are validated: an index outside 1-39 is ignored and reported, and an empty matrix cell falls back to keyword principles instead of returning nothing. Supply tool/product/field (all three for the full 76-solution class; any one still produces an incomplete-class model) for a Su-Field model. Cancellable.',
     parameters: z.object({
       problem: z.string().describe('Problem statement to solve, in the user\'s own words'),
       system: z.string().optional().describe('Technical system under analysis (optional)'),
@@ -562,6 +563,17 @@ export function createTrizTools(
           notes.push('AI narrative skipped: no model configured (deterministic ARIZ stages only).');
         }
 
+        // The narrative is free text; it may only cite the certified parameter
+        // pair and principles. An ungrounded one is discarded, not trusted.
+        if (aiNarrative) {
+          const violations = checkArizNarrative(result, aiNarrative);
+          if (violations.length > 0) {
+            notes.push(`AI narrative rejected as ungrounded (deterministic ARIZ stages kept): ${violations.join('; ')}`);
+            aiNarrative = null;
+          }
+        }
+        const proof = checkArizProof(result, aiNarrative);
+
         return ok({
           stageCount: result.stages.length,
           stages: result.stages.map(s => ({ id: s.id, title: s.title, goal: s.goal, findings: s.findings, questions: s.questions })),
@@ -570,6 +582,7 @@ export function createTrizTools(
           suField: result.suField ?? null,
           notes,
           aiNarrative,
+          proof,
         });
       } catch (e: unknown) {
         return err(e instanceof Error ? e.message : String(e));

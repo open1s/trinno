@@ -93,11 +93,46 @@ explains why (`AI narrative failed …`, `… cancelled`, or
 `AI narrative skipped: no model configured …`) while the stage findings are
 still returned.
 
+## Proof obligations (src/bos/domain/ariz/proof.ts)
+
+To keep ARIZ/TRIZ applied correctly rather than merely fluently, every
+analysis is re-checked by a pure **checker** that reads only the public
+`ArizResult` — it never consults engine internals or the AI, so a bug in the
+prover cannot certify itself. Each rule is an obligation with a three-valued
+status: `proved` (a witness was verified), `unproved` (an honest open input
+the analyst still owes — not a failure), `refuted` (a rule is violated; the
+analysis must not be treated as certified). The verdict is the worst status:
+`refuted` > `unproved` > `proved`.
+
+| Obligation | Rule |
+| --- | --- |
+| `stages_complete` | all 8 stages in blueprint order, each with ≥1 finding |
+| `contradiction_pair` | the TC is two distinct TRIZ parameters in 1..39 |
+| `principles_certified` | every cited principle exists in the 40 catalogue and is traceable to the real matrix cell or to a keyword match the statement supports; a non-empty cell must be cited in full |
+| `ifr_self` | the IFR gives the function to the object itself, without tooling, cost or harm |
+| `physical_contradiction` | one named element must be A and not-A |
+| `separation_cover` | time, space, condition, whole/parts all present |
+| `sufield_consistent` | Su-Field class matches the supplied components (complete ⇔ not `incomplete`) and carries standard solutions |
+| `ideality_rule` | the formula, the zero-cost offset and the no-added-part rule are stated |
+| `plan_measurable` | a measurable acceptance test plus a first experiment against the certified pair |
+| `narrative_grounded` | only when an AI narrative is supplied: it cites no parameter or principle outside the certified set |
+
+`checkArizNarrative(result, text)` is the guard on the AI narrative: a
+narrative that mentions a parameter or principle outside the certified set is
+**discarded** by both entry points (a note records why) rather than shown,
+so the free-text summary cannot smuggle in an unproved claim. It scans the
+numeric citations in English and Chinese form (`principle #15`, `parameter 9`,
+`原理15`, `参数9`); it is a citation guard, not a semantic proof — a narrative
+that cites only certified numbers but reasons badly still passes, and names
+without numbers are not parsed. The deterministic stages plus `proof` are the
+certified artifact; the narrative is a convenience.
+
 ## Output
 
 Both entry points write a phase artifact via `PhaseWriter`:
 `03_Analyze/ariz_<slug>.json` (problem, parameters, principles, Su-Field,
-stage findings, notes).
+stage findings, notes, `proof` certificate). `triz_ariz` returns `proof` in
+its payload; `/ariz` prints a `### Proof obligations — verdict: …` section.
 
 ## Tests
 
@@ -106,7 +141,11 @@ keyword fallback, empty-cell fallback, parameter validation and the repeated
 pair, partial and explicit Su-Field classes, the named physical contradiction,
 the first experiment, separation set, plan/ideality findings, empty-input
 notes), the tool's AI paths (grounded findings, blank narrative, failure,
-cancellability, zod boundary) and the `/ariz` slash command. Run with:
+cancellability, zod boundary) and the `/ariz` slash command. The `ARIZ proof
+obligations` suite checks the certificate itself: a complete analysis is
+`proved`, missing inputs stay `unproved`, a fabricated matrix principle or a
+Su-Field class inconsistent with the components is `refuted`, and an
+ungrounded AI narrative is discarded (tool and slash command). Run with:
 
 ```
 npm run compile && npm run test:tools

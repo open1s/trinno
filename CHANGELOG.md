@@ -3,6 +3,48 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-23
+
+### Added
+- **Proof-carrying ARIZ.** An ARIZ pass is no longer trusted because it reads
+  well: `src/bos/domain/ariz/proof.ts` re-checks the finished analysis against
+  ten explicit obligations and returns a certificate. The checker is **pure and
+  reads only the public `ArizResult`** — never engine internals, never the
+  model — so a bug in the prover cannot certify itself and no AI is inside the
+  trusted computing base. Each obligation is three-valued: `proved` (a witness
+  was verified), `unproved` (an honest open input the analyst still owes, not a
+  failure), `refuted` (a rule is violated; the analysis must not be treated as
+  certified). The verdict is the worst status, `refuted` > `unproved` > `proved`.
+  - `stages_complete` — all 8 stages in blueprint order, each carrying at least
+    one finding;
+  - `contradiction_pair` — the technical contradiction is two *distinct* TRIZ
+    parameters in 1..39 (a missing, out-of-range or repeated pair stays
+    `unproved` and names what was supplied);
+  - `principles_certified` — every cited principle exists in the 40-principle
+    catalogue **and** is traceable to its real source: the matrix cell of the
+    certified pair (a non-empty cell must be cited in full), or a keyword match
+    the problem statement actually supports; a rationale with no recognised
+    provenance is a refutation;
+  - `ifr_self`, `physical_contradiction`, `separation_cover`,
+    `sufield_consistent`, `ideality_rule`, `plan_measurable` — the ideal-form
+    rules of the remaining stages (blank Su-Field components count as absent,
+    matching the Su-Field service, which trims before classifying);
+  - `narrative_grounded` — added only when an AI narrative is supplied.
+- **`checkArizNarrative(result, text)`** guards the free-text summary: it scans
+  numeric citations in English and Chinese form (`principle #15`,
+  `parameter 9`, `原理15`, `参数9`) and reports any parameter or principle
+  outside the certified set. Both entry points **discard** such a narrative and
+  record a note instead of showing it, so the summary cannot smuggle in an
+  unproved claim. It is a citation guard, not a semantic proof, and
+  `docs/ariz.md` says so.
+- **Visible everywhere the analysis lands.** `/ariz` prints
+  `### Proof obligations — verdict: …` with one line per obligation (witness,
+  missing input or counter-example) and stores `proof` in
+  `03_Analyze/ariz_<slug>.json`; `triz_ariz` returns `proof` in its payload.
+- `docs/ariz.md` § *Proof obligations* documents the ten rules, the three-valued
+  status and the limits of the narrative guard; README (EN + ZH) describe the
+  certificate.
+
 ## [2.5.8] - 2026-12-23
 
 ### Added

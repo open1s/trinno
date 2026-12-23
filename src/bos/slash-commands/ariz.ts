@@ -1,6 +1,7 @@
 import { SlashCommand } from './registry.js';
 import { TrizDeps } from '../infrastructure/config/di.js';
 import { ArizEngine, type ArizInput } from '../domain/ariz/engine.js';
+import { checkArizNarrative, checkArizProof, type ArizProof } from '../domain/ariz/proof.js';
 import { getParameterByIndex } from '../domain/principle/parameters.js';
 
 const USAGE = '/ariz <problem>   |   /ariz <improving> vs <worsening>: <problem>';
@@ -51,6 +52,15 @@ function slug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'problem';
 }
 
+const PROOF_MARK = { proved: '✓', unproved: '○', refuted: '✗' } as const;
+
+function formatProof(proof: ArizProof): string {
+  const lines = proof.obligations.map(
+    o => `- ${PROOF_MARK[o.status]} \`${o.id}\` (${o.status}) — ${o.statement} _(${o.evidence})_`,
+  );
+  return `### Proof obligations — verdict: ${proof.verdict} (${proof.proved} proved, ${proof.unproved} unproved, ${proof.refuted} refuted)\n\n${lines.join('\n')}\n\n`;
+}
+
 export const arizCommand: SlashCommand = {
   name: 'ariz',
   description: 'Run the ARIZ-85C inventive problem-solving algorithm',
@@ -78,6 +88,7 @@ export const arizCommand: SlashCommand = {
     // state (sendSlashRequest has no timeout of its own).
     let cancelled = false;
     let aiNarrative: string | null = null;
+    let proof: ArizProof | undefined;
 
     for (const stage of result.stages) {
       if (signal.aborted) {
@@ -131,8 +142,14 @@ export const arizCommand: SlashCommand = {
           if (signal.aborted) {
             cancelled = true;
           } else {
-            aiNarrative = narrative;
-            emit('token', { tokenType: 'Text', text: `### AI narrative\n\n${aiNarrative}\n\n` });
+            const violations = typeof narrative === 'string' ? checkArizNarrative(result, narrative) : [];
+            if (violations.length > 0) {
+              notes.push(`AI narrative rejected as ungrounded (deterministic ARIZ stages kept): ${violations.join('; ')}`);
+              emit('token', { tokenType: 'Text', text: `_AI narrative rejected as ungrounded: ${violations.join('; ')}_\n\n` });
+            } else {
+              aiNarrative = narrative;
+              emit('token', { tokenType: 'Text', text: `### AI narrative\n\n${aiNarrative}\n\n` });
+            }
           }
         } catch (e: unknown) {
           emit('token', { tokenType: 'Text', text: `_AI narrative unavailable: ${e instanceof Error ? e.message : String(e)}\n\n_` });
@@ -140,6 +157,11 @@ export const arizCommand: SlashCommand = {
       } else {
         emit('token', { tokenType: 'Text', text: '_AI narrative skipped: no model configured (deterministic ARIZ stages only)._\n\n' });
       }
+    }
+
+    if (!cancelled) {
+      proof = checkArizProof(result, aiNarrative);
+      emit('token', { tokenType: 'Text', text: formatProof(proof) });
     }
 
     if (cancelled) {
@@ -158,6 +180,7 @@ export const arizCommand: SlashCommand = {
           stages: result.stages.map(s => ({ id: s.id, title: s.title, findings: s.findings })),
           notes,
           aiNarrative,
+          proof: proof ?? null,
         },
       });
       if (saved) {
