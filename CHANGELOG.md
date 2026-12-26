@@ -3,6 +3,16 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.2] - 2026-12-26
+
+### Fixed
+- **Unreadable TODO completed-count pill.** `.sa-count-done` (the `done/total`
+  chip next to the `TODO` header) painted its background with
+  `var(--vscode-testing-iconPassed)` — the same solid theme colour it uses for
+  the text — then dimmed the whole chip to `opacity: 0.7`, so the label
+  vanished into the pill. The background is now a 16% `color-mix` tint of that
+  colour (matching `.sa-badge-completed`) and the chip is fully opaque.
+
 ## [2.6.1] - 2026-12-26
 
 ### Changed
