@@ -1,7 +1,7 @@
 # ezbos 2.x idiom guide (trinno)
 
-How trinno talks to `@open1s/ezbos` ^2.3.1 (which wraps `@open1s/jsbos`
-^4.1.49) / `zod` ^4.6.5. Conventions are enforced by
+How trinno talks to `@open1s/ezbos` ^2.3.2 (which wraps `@open1s/jsbos`
+^4.1.54) / `zod` ^4.6.5. Conventions are enforced by
 `src/test/suite/typed-tools.test.ts` and the scripts below.
 
 **Import from `@open1s/ezbos` only.** ezbos 2.1.0 re-exports the jsbos

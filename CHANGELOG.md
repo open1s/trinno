@@ -3,6 +3,18 @@
 All notable changes to **Trinno Research Assist** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-26
+
+### Changed
+- **`@open1s/ezbos` 2.3.1 → 2.3.2** (wraps `@open1s/jsbos` 4.1.49 → 4.1.54). No
+  API change in ezbos: the one observable difference in the package is the
+  engine's own background-job tools being renamed `job_output` / `job_kill` →
+  `poll_job` / `kill_job` (via `withJobTools()`), alongside refreshed jsbos
+  native bindings. Trinno registers its own background `bash` jobs in
+  `src/bos/infrastructure/http/coding_tools.ts` and never calls `withJobTools`
+  or names those tools, so no source changed; the pinned versions in
+  `docs/agents/project-scope.md` and `docs/ezbos-2-migration.md` follow.
+
 ## [2.6.0] - 2026-12-23
 
 ### Added
